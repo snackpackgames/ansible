@@ -9,10 +9,16 @@ extends Node3D
 
 var _net: NakamaClientAdapter
 var _cam_rig: BattleCameraRig
+var _proto_cam: PrototypeCameraVariants
+var _cam_switcher: PrototypeCameraSwitcherBar
 var _hud: NeonWesternHUD
 var _playtest: AutoPlaytestDriver
 
 var _actors: Dictionary = {}
+var _swarm_extras: Array[DrifterActor3D] = []
+var _is_swarm_4v6: bool = false
+var _cam_showcase_mode: bool = false
+var _capture_keyframes_dir: String = ""
 var _vfx_root: Node3D
 var _palette_preset_idx: int = 0
 
@@ -26,10 +32,17 @@ const PLAYER_SLOTS := [
 	Vector3(-4.9, 0.0, 0.0),
 	Vector3(-4.4, 0.0, 2.5),
 ]
+const GUEST_PLAYER_SLOT := Vector3(-6.2, 0.0, 1.35)
 const ENEMY_SLOTS := [
 	Vector3(4.4, 0.0, -2.4),
 	Vector3(4.9, 0.0, 0.0),
 	Vector3(4.4, 0.0, 2.4),
+]
+const SWARM_ENEMY_SLOTS := [
+	Vector3(6.6, 0.0, -3.5),
+	Vector3(7.1, 0.0, -1.1),
+	Vector3(6.8, 0.0, 1.4),
+	Vector3(6.4, 0.0, 3.6),
 ]
 
 
@@ -44,13 +57,33 @@ func _ready() -> void:
 	_net.name = "NakamaClientAdapter"
 	add_child(_net)
 
-	_cam_rig = BattleCameraRig.new()
-	_cam_rig.name = "BattleCameraRig"
+	if OS.is_debug_build():
+		_proto_cam = PrototypeCameraVariants.new()
+		_proto_cam.name = "PrototypeCameraVariants"
+		_cam_rig = _proto_cam
+	else:
+		_cam_rig = BattleCameraRig.new()
+		_cam_rig.name = "BattleCameraRig"
 	add_child(_cam_rig)
 
 	_hud = NeonWesternHUD.new()
 	_hud.name = "NeonWesternHUD"
 	add_child(_hud)
+
+	if _proto_cam != null:
+		_configure_cam_proto_cmdline()
+		_cam_switcher = PrototypeCameraSwitcherBar.new()
+		_cam_switcher.name = "PrototypeCameraSwitcherBar"
+		add_child(_cam_switcher)
+		_cam_switcher.set_variant_key(_proto_cam.active_variant)
+		_cam_switcher.set_formation_swarm(_is_swarm_4v6)
+		_cam_switcher.variant_changed.connect(_on_cam_variant_changed)
+		_cam_switcher.cue_requested.connect(_on_cam_cue_requested)
+		_cam_switcher.formation_toggled.connect(_toggle_swarm_formation)
+		_cam_switcher.hitstop_toggled.connect(func(on: bool) -> void: _proto_cam.hitstop_enabled = on)
+		_cam_switcher.letterbox_cycled.connect(func(m: String) -> void: _proto_cam.letterbox_mode = m)
+		_proto_cam.letterbox_changed.connect(_cam_switcher.set_letterbox_amount)
+		_proto_cam.crit_flash_requested.connect(_cam_switcher.trigger_crit_flash)
 
 	_playtest = AutoPlaytestDriver.new()
 	_playtest.name = "AutoPlaytestDriver"
@@ -71,6 +104,8 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _hud != null and _cam_rig != null:
 		_hud.update_enemy_plate_positions(_cam_rig.camera, _actors)
+	if _proto_cam != null and _cam_switcher != null:
+		_cam_switcher.update_telemetry(_proto_cam.get_telemetry())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -141,13 +176,317 @@ func _start_new_battle() -> void:
 
 	_hud.set_palette_label(DrifterRoster.get_preset_name(_palette_preset_idx))
 	_hud.set_dispatch("★ OUTLAWS ON THE HORIZON — ANSIBLE SQUAD FORMING LINE-UP!")
+	_sync_swarm_formation_actors()
 	_cam_rig.set_mode_establishing()
 	_hud.refresh_state(engine, "", "", false)
+
+	if _capture_keyframes_dir != "" and _proto_cam != null:
+		await _run_keyframe_capture()
+		return
+
+	if _cam_showcase_mode and _proto_cam != null:
+		await _run_camera_choreography_showcase()
+		return
 
 	# Let the classic PlayStation-era establishing sweep breathe before turn 1
 	await get_tree().create_timer(2.1).timeout
 	_busy = false
 	_begin_current_turn()
+
+
+func _configure_cam_proto_cmdline() -> void:
+	var all_args := OS.get_cmdline_user_args() + OS.get_cmdline_args()
+	for i in range(all_args.size()):
+		var a := String(all_args[i])
+		if a.begins_with("--cam-variant="):
+			_proto_cam.active_variant = a.trim_prefix("--cam-variant=").to_upper()
+		elif a == "--cam-variant" and i + 1 < all_args.size():
+			_proto_cam.active_variant = String(all_args[i + 1]).to_upper()
+		elif a.begins_with("--formation="):
+			_is_swarm_4v6 = a.trim_prefix("--formation=").to_lower() == "4v6"
+		elif a == "--cam-showcase":
+			_cam_showcase_mode = true
+		elif a.begins_with("--capture-keyframes="):
+			_capture_keyframes_dir = a.trim_prefix("--capture-keyframes=")
+
+
+func _on_cam_variant_changed(v: String) -> void:
+	if _proto_cam == null:
+		return
+	_proto_cam.set_variant(v)
+	var meta: Dictionary = PrototypeCameraVariants.VARIANT_META.get(v, {})
+	_hud.set_dispatch("🎥 CAM VARIANT %s — %s" % [v, String(meta.get("summary", ""))])
+
+
+func _toggle_swarm_formation() -> void:
+	_is_swarm_4v6 = not _is_swarm_4v6
+	_sync_swarm_formation_actors()
+	if _proto_cam != null:
+		_proto_cam.set_variant(_proto_cam.active_variant)
+	_hud.set_dispatch("★ FORMATION TEST -> %s" % ("4v6 (3+1 GUEST DRIFTER vs 6 OUTLAW PACK)" if _is_swarm_4v6 else "3v3 CLASSIC SKIRMISH"))
+
+
+func _sync_swarm_formation_actors() -> void:
+	for extra in _swarm_extras:
+		if is_instance_valid(extra):
+			extra.queue_free()
+	_swarm_extras.clear()
+
+	if _is_swarm_4v6:
+		# Spawn 4th borrowed Guest Drifter (3+1 Shared Squad slot)
+		var guest := DrifterActor3D.new()
+		var guest_data := {
+			"id": "drifter_guest_juno",
+			"species": "vexari",
+			"faction": "player",
+			"slot_index": 3,
+		}
+		var guest_pal := {
+			"primary": Color(0.16, 0.56, 0.54),
+			"accent": Color(1.0, 0.80, 0.28),
+			"skin": Color(0.54, 0.88, 0.84),
+			"emissive": Color(0.28, 1.0, 0.86),
+		}
+		add_child(guest)
+		guest.setup(guest_data, guest_pal, GUEST_PLAYER_SLOT)
+		_swarm_extras.append(guest)
+
+		# Spawn 3 extra staggered rear-row outlaws (total 6 enemies)
+		var extra_specs := [
+			["enemy_swarm_1", "void_raider", SWARM_ENEMY_SLOTS[0], "enemy_deadeye"],
+			["enemy_swarm_2", "outlaw_bot", SWARM_ENEMY_SLOTS[1], "enemy_hound"],
+			["enemy_swarm_3", "void_raider", SWARM_ENEMY_SLOTS[3], "enemy_baron"],
+		]
+		for idx in range(extra_specs.size()):
+			var spec: Array = extra_specs[idx]
+			var e_actor := DrifterActor3D.new()
+			var e_data := {
+				"id": String(spec[0]),
+				"species": String(spec[1]),
+				"faction": "enemy",
+				"slot_index": 3 + idx,
+			}
+			add_child(e_actor)
+			e_actor.setup(e_data, DrifterRoster.get_palette_for(String(spec[3]), _palette_preset_idx), spec[2])
+			_swarm_extras.append(e_actor)
+
+	if _proto_cam != null:
+		if _is_swarm_4v6:
+			_proto_cam.set_arena_bounds(Vector3(-4.9, 1.2, 0.3), 5.6, Vector3(5.6, 1.2, 0.0), 7.2, "4v6 SWARM")
+		else:
+			_proto_cam.set_arena_bounds(Vector3(-4.6, 1.2, 0.0), 5.0, Vector3(4.6, 1.2, 0.0), 4.8, "3v3")
+
+
+func _on_cam_cue_requested(cue_name: String) -> void:
+	if _proto_cam == null:
+		return
+	var vega: DrifterActor3D = _actors.get("drifter_vega", null)
+	var deadeye: DrifterActor3D = _actors.get("enemy_deadeye", null)
+	var baron: DrifterActor3D = _actors.get("enemy_baron", null)
+	var a_pos := vega.home_position if vega != null else Vector3(-4.4, 0.0, -2.5)
+	var t_pos := deadeye.home_position if deadeye != null else Vector3(4.4, 0.0, -2.4)
+	var e_center := _proto_cam.enemy_center
+
+	match cue_name:
+		"establish":
+			_proto_cam.set_mode_establishing()
+			_hud.set_dispatch("🎥 CUE: ESTABLISHING SWEEP")
+		"idle":
+			_proto_cam.set_mode_idle_orbit()
+			_hud.set_dispatch("🎥 CUE: DYNAMIC IDLE PAN")
+		"command":
+			_proto_cam.set_mode_command_over_shoulder(a_pos, e_center)
+			_hud.set_dispatch("🎥 CUE: COMMAND FRAMING")
+		"target":
+			if deadeye != null:
+				deadeye.set_targeted(true)
+			_proto_cam.set_mode_target_lock_ex(a_pos, t_pos, false)
+			_hud.set_dispatch("🎥 CUE: SINGLE-TARGET LOCK")
+		"aoe":
+			for cid in _actors.keys():
+				var act: DrifterActor3D = _actors[cid]
+				act.set_targeted(not act.is_player)
+			_proto_cam.set_mode_target_lock_ex(a_pos, e_center, true)
+			_hud.set_dispatch("🎥 CUE: ALL-ENEMIES AoE LOCK")
+		"basic_cutin":
+			_proto_cam.set_mode_action_cutin_ex(a_pos, t_pos, true, false, false)
+			if vega != null:
+				vega.play_attack_lunge()
+				_spawn_muzzle_flash(vega.get_muzzle_world_position(), Color(0.24, 0.96, 1.0))
+			_hud.set_dispatch("🎥 CUE: 0-AP BASIC ATTACK FRAMING")
+		"skill_cutin":
+			_proto_cam.set_mode_action_cutin_ex(a_pos, t_pos, true, true, false)
+			if vega != null:
+				vega.play_attack_lunge()
+				_spawn_muzzle_flash(vega.get_muzzle_world_position(), Color(1.0, 0.72, 0.24))
+			_hud.set_dispatch("🎥 CUE: SIGNATURE SKILL DUTCH CUT-IN")
+		"crit_cutin":
+			_trigger_demo_crit_sequence(vega, baron if baron != null else deadeye)
+		"impact":
+			_proto_cam.set_mode_impact_focus_ex(t_pos, a_pos, false)
+			if deadeye != null:
+				deadeye.play_hit_recoil(false)
+				_spawn_impact_sparks(t_pos + Vector3(0.0, 1.25, 0.0), Color(0.24, 0.96, 1.0))
+			_proto_cam.trigger_impact_feedback(false, t_pos - a_pos)
+			_hud.set_dispatch("🎥 CUE: IMPACT FOCUS + HIT-STOP + SHAKE")
+		"victory":
+			_proto_cam.set_mode_victory_orbit(_proto_cam.squad_center)
+			_hud.set_dispatch("🎥 CUE: VICTORY SWEEP")
+
+
+func _trigger_demo_crit_sequence(attacker: DrifterActor3D, target: DrifterActor3D) -> void:
+	if _proto_cam == null or attacker == null or target == null:
+		return
+	_hud.set_dispatch("★ CRIT CUT-IN — DEADEYE OVERDRIVE!")
+	_proto_cam.set_mode_action_cutin_ex(attacker.home_position, target.home_position, true, true, true)
+	attacker.play_attack_lunge()
+	_spawn_muzzle_flash(attacker.get_muzzle_world_position(), Color(1.0, 0.82, 0.24))
+	await get_tree().create_timer(0.55, true, false, true).timeout
+	await _spawn_plasma_bolt(attacker.get_muzzle_world_position(), target.home_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.82, 0.20))
+	_proto_cam.set_mode_impact_focus_ex(target.home_position, attacker.home_position, true)
+	target.play_hit_recoil(true)
+	_proto_cam.trigger_impact_feedback(true, target.home_position - attacker.home_position)
+	_spawn_impact_sparks(target.home_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.84, 0.22))
+	_hud.spawn_floating_popup(_cam_rig.camera, target.get_head_world_position(), "CRIT! -64 [MARK]", Color(1.0, 0.84, 0.20))
+
+
+func _run_camera_choreography_showcase() -> void:
+	# Deterministic ~13s director showcase covering every Ticket #9 beat for MovieWriter capture
+	var engine := _net.get_engine()
+	var vega: DrifterActor3D = _actors["drifter_vega"]
+	var deadeye: DrifterActor3D = _actors["enemy_deadeye"]
+	var baron: DrifterActor3D = _actors["enemy_baron"]
+	vega.set_active_turn(true)
+
+	# 1. Establishing Sweep (2.1s)
+	_hud.set_dispatch("🎥 [%s] 1/7 ESTABLISHING SWEEP" % _proto_cam.active_variant)
+	_proto_cam.set_mode_establishing()
+	await get_tree().create_timer(2.1, true, false, true).timeout
+
+	# 2. Dynamic Idle Pan (2.4s)
+	_hud.set_dispatch("🎥 [%s] 2/7 DYNAMIC IDLE PAN" % _proto_cam.active_variant)
+	_proto_cam.set_mode_idle_orbit()
+	await get_tree().create_timer(2.4, true, false, true).timeout
+
+	# 3. Command Framing (1.6s)
+	_hud.set_dispatch("🎥 [%s] 3/7 COMMAND FRAMING (VEGA'S TURN)" % _proto_cam.active_variant)
+	_hud.refresh_state(engine, "quickdraw", "enemy_deadeye", true)
+	deadeye.set_targeted(true)
+	_proto_cam.set_mode_command_over_shoulder(vega.home_position, _proto_cam.enemy_center)
+	await get_tree().create_timer(1.6, true, false, true).timeout
+
+	# 4. Target Lock + Basic Attack (1.8s)
+	_hud.set_dispatch("🎥 [%s] 4/7 TARGET LOCK → 0-AP QUICKDRAW" % _proto_cam.active_variant)
+	_proto_cam.set_mode_target_lock_ex(vega.home_position, deadeye.home_position, false)
+	await get_tree().create_timer(0.85, true, false, true).timeout
+	_hud.refresh_state(engine, "", "", false)
+	_proto_cam.set_mode_action_cutin_ex(vega.home_position, deadeye.home_position, true, false, false)
+	vega.play_attack_lunge()
+	_spawn_muzzle_flash(vega.get_muzzle_world_position(), Color(0.24, 0.96, 1.0))
+	await get_tree().create_timer(0.35, true, false, true).timeout
+	await _spawn_plasma_bolt(vega.get_muzzle_world_position(), deadeye.home_position + Vector3(0.0, 1.25, 0.0), Color(0.24, 0.96, 1.0))
+	_proto_cam.set_mode_impact_focus_ex(deadeye.home_position, vega.home_position, false)
+	deadeye.play_hit_recoil(false)
+	_proto_cam.trigger_impact_feedback(false, deadeye.home_position - vega.home_position)
+	_spawn_impact_sparks(deadeye.home_position + Vector3(0.0, 1.25, 0.0), Color(0.24, 0.96, 1.0))
+	_hud.spawn_floating_popup(_cam_rig.camera, deadeye.get_head_world_position(), "-29", Color(1.0, 0.32, 0.36))
+	await get_tree().create_timer(0.75, true, false, true).timeout
+
+	# 5. Signature Skill Dutch Cut-In + CRIT Impact + Hit-Stop (2.4s)
+	deadeye.set_targeted(false)
+	baron.set_targeted(true)
+	_hud.set_dispatch("🎥 [%s] 5/7 SIGNATURE SKILL → CRIT CUT-IN + HIT-STOP" % _proto_cam.active_variant)
+	_proto_cam.set_mode_action_cutin_ex(vega.home_position, baron.home_position, true, true, false)
+	await get_tree().create_timer(0.75, true, false, true).timeout
+	await _trigger_demo_crit_sequence(vega, baron)
+	await get_tree().create_timer(1.1, true, false, true).timeout
+
+	# 6. 4v6 Swarm Command Framing Preview (1.6s)
+	_is_swarm_4v6 = true
+	if _cam_switcher != null:
+		_cam_switcher.set_formation_swarm(true)
+	_sync_swarm_formation_actors()
+	_hud.refresh_state(engine, "fan_hammer", "enemy_deadeye", true)
+	_hud.set_dispatch("🎥 [%s] 6/7 4v6 SWARM FRAMING (3+1 DRIFTERS vs 6 OUTLAWS)" % _proto_cam.active_variant)
+	_proto_cam.set_mode_command_over_shoulder(vega.home_position, _proto_cam.enemy_center)
+	await get_tree().create_timer(1.6, true, false, true).timeout
+
+	# 7. Victory Sweep (2.2s)
+	_hud.refresh_state(engine, "", "", false)
+	_hud.set_dispatch("🎥 [%s] 7/7 VICTORY SWEEP" % _proto_cam.active_variant)
+	_proto_cam.set_mode_victory_orbit(_proto_cam.squad_center)
+	await get_tree().create_timer(2.2, true, false, true).timeout
+
+	if _playtest.auto_quit_on_finish:
+		get_tree().quit(0)
+
+
+func _run_keyframe_capture() -> void:
+	DirAccess.make_dir_recursive_absolute(_capture_keyframes_dir)
+	var engine := _net.get_engine()
+	var vega: DrifterActor3D = _actors["drifter_vega"]
+	var deadeye: DrifterActor3D = _actors["enemy_deadeye"]
+	var baron: DrifterActor3D = _actors["enemy_baron"]
+	vega.set_active_turn(true)
+	deadeye.set_targeted(true)
+	_hud.refresh_state(engine, "quickdraw", "enemy_deadeye", true)
+
+	for v in ["A", "B", "C"]:
+		_is_swarm_4v6 = false
+		_sync_swarm_formation_actors()
+		if _cam_switcher != null:
+			_cam_switcher.set_variant_key(v)
+			_cam_switcher.set_formation_swarm(false)
+		_proto_cam.set_variant(v)
+
+		# Command 3v3
+		_hud.refresh_state(engine, "quickdraw", "enemy_deadeye", true)
+		_hud.set_dispatch("🎥 [%s] COMMAND FRAMING (3v3)" % v)
+		_proto_cam.set_mode_command_over_shoulder(vega.home_position, _proto_cam.enemy_center)
+		await _wait_frames_and_save(16, "variant_%s_01_command_3v3.png" % v)
+
+		# Target Lock
+		_hud.set_dispatch("🎥 [%s] TARGET LOCK (VEGA → REDLINE KID)" % v)
+		_proto_cam.set_mode_target_lock_ex(vega.home_position, deadeye.home_position, false)
+		await _wait_frames_and_save(16, "variant_%s_02_target_lock.png" % v)
+
+		# CRIT Cut-In (command deck hidden during action playback)
+		_hud.refresh_state(engine, "", "", false)
+		_hud.set_dispatch("★ [%s] CRIT CUT-IN — DEADEYE OVERDRIVE!" % v)
+		_proto_cam.set_mode_action_cutin_ex(vega.home_position, baron.home_position, true, true, true)
+		await _wait_frames_and_save(14, "variant_%s_03_crit_cutin.png" % v)
+
+		# Impact Focus
+		_hud.set_dispatch("★ [%s] CRIT IMPACT + HIT-STOP + SHAKE!" % v)
+		_proto_cam.set_mode_impact_focus_ex(baron.home_position, vega.home_position, true)
+		baron.play_hit_recoil(true)
+		_spawn_impact_sparks(baron.home_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.84, 0.22))
+		await _wait_frames_and_save(14, "variant_%s_04_impact.png" % v)
+
+		# 4v6 Swarm Command
+		_is_swarm_4v6 = true
+		_sync_swarm_formation_actors()
+		if _cam_switcher != null:
+			_cam_switcher.set_formation_swarm(true)
+		_hud.refresh_state(engine, "fan_hammer", "enemy_deadeye", true)
+		_hud.set_dispatch("🎥 [%s] 4v6 SWARM FRAMING (3+1 DRIFTERS vs 6 OUTLAWS)" % v)
+		_proto_cam.set_mode_command_over_shoulder(vega.home_position, _proto_cam.enemy_center)
+		await _wait_frames_and_save(18, "variant_%s_05_swarm_4v6.png" % v)
+
+		# Victory Sweep (command deck hidden)
+		_hud.refresh_state(engine, "", "", false)
+		_hud.set_dispatch("★ [%s] VICTORY SWEEP!" % v)
+		_proto_cam.set_mode_victory_orbit(_proto_cam.squad_center)
+		await _wait_frames_and_save(30, "variant_%s_06_victory.png" % v)
+
+	get_tree().quit(0)
+
+
+func _wait_frames_and_save(frame_count: int, filename: String) -> void:
+	for _i in range(frame_count):
+		await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(_capture_keyframes_dir.path_join(filename))
 
 
 func _begin_current_turn() -> void:
@@ -217,6 +556,16 @@ func _on_skill_selected(skill_id: String) -> void:
 		return
 	_selected_skill_id = skill_id
 	_ensure_valid_target_for_skill(active, skill_id)
+	if _proto_cam != null:
+		var skill := _find_skill(active, skill_id)
+		var tmode := String(skill.get("target_mode", "single_enemy"))
+		var active_id := String(active["id"])
+		if _actors.has(active_id):
+			var a_pos := (_actors[active_id] as DrifterActor3D).home_position
+			if tmode == "all_enemies":
+				_proto_cam.set_mode_target_lock_ex(a_pos, _proto_cam.enemy_center, true)
+			elif _actors.has(_selected_target_id) and active_id != _selected_target_id:
+				_proto_cam.set_mode_target_lock_ex(a_pos, (_actors[_selected_target_id] as DrifterActor3D).home_position, false)
 	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
 
 
@@ -229,10 +578,17 @@ func _on_target_selected(target_id: String) -> void:
 		(_actors[cid] as DrifterActor3D).set_targeted(cid == _selected_target_id)
 	var active_id := engine.get_active_combatant_id()
 	if _actors.has(active_id) and _actors.has(_selected_target_id) and active_id != _selected_target_id:
-		_cam_rig.set_mode_target_lock(
-			(_actors[active_id] as DrifterActor3D).home_position,
-			(_actors[_selected_target_id] as DrifterActor3D).home_position
-		)
+		if _proto_cam != null:
+			_proto_cam.set_mode_target_lock_ex(
+				(_actors[active_id] as DrifterActor3D).home_position,
+				(_actors[_selected_target_id] as DrifterActor3D).home_position,
+				false
+			)
+		else:
+			_cam_rig.set_mode_target_lock(
+				(_actors[active_id] as DrifterActor3D).home_position,
+				(_actors[_selected_target_id] as DrifterActor3D).home_position
+			)
 	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
 
 
@@ -355,6 +711,17 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 	var engine := _net.get_engine()
 	var actor_node: DrifterActor3D = _actors.get(acting_id, null)
 
+	# Peek ahead in the deterministic event batch so the cut-in camera knows if this skill is
+	# a signature 1-2 AP skill or a Critical Hit (matches Ticket #7's ordered BattleEvent stream!)
+	var batch_is_signature := false
+	var batch_has_crit := false
+	for peek_ev in events:
+		var pt := String(peek_ev.get("type", ""))
+		if pt == "skill_executed" and int(peek_ev.get("ap_spent", 0)) > 0:
+			batch_is_signature = true
+		elif pt == "damage_dealt" and bool(peek_ev.get("is_crit", false)):
+			batch_has_crit = true
+
 	for ev in events:
 		var ev_type := String(ev.get("type", ""))
 		match ev_type:
@@ -365,18 +732,22 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 					node.play_hit_recoil(false)
 					_hud.spawn_floating_popup(_cam_rig.camera, node.get_head_world_position(), "BURN %d" % int(ev["delta_hp"]), Color(1.0, 0.45, 0.16))
 					_hud.set_dispatch("🔥 %s TAKES %d BURN DAMAGE!" % [String(engine.get_combatant(tid)["name"]).to_upper(), abs(int(ev["delta_hp"]))])
-					await get_tree().create_timer(0.45).timeout
+					await get_tree().create_timer(0.45, true, false, true).timeout
 			"trigger_fired":
 				_hud.set_dispatch("⚡ TRIGGER: %s (%s)" % [String(ev["trigger_name"]).to_upper(), String(ev["detail"])])
-				await get_tree().create_timer(0.30).timeout
+				await get_tree().create_timer(0.30, true, false, true).timeout
 			"camera_cue":
 				var cue := String(ev.get("cue", ""))
 				if cue == "action_cut_in" and actor_node != null:
 					var tid := String(ev.get("target_id", ""))
 					var t_pos := (_actors[tid] as DrifterActor3D).home_position if _actors.has(tid) else Vector3.ZERO
-					_cam_rig.set_mode_action_cutin(actor_node.home_position, t_pos, actor_node.is_player)
+					if _proto_cam != null:
+						_proto_cam.set_mode_action_cutin_ex(actor_node.home_position, t_pos, actor_node.is_player, batch_is_signature, batch_has_crit)
+					else:
+						_cam_rig.set_mode_action_cutin(actor_node.home_position, t_pos, actor_node.is_player)
 				elif cue == "victory_orbit":
-					_cam_rig.set_mode_victory_orbit(Vector3(-4.5, 0.2, 0.0))
+					var v_center := _proto_cam.squad_center if _proto_cam != null else Vector3(-4.5, 0.2, 0.0)
+					_cam_rig.set_mode_victory_orbit(v_center)
 			"skill_executed":
 				var sname := String(ev["skill_name"])
 				var cname := String(engine.get_combatant(acting_id).get("name", acting_id))
@@ -384,17 +755,26 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 				if actor_node != null:
 					actor_node.play_attack_lunge()
 					_spawn_muzzle_flash(actor_node.get_muzzle_world_position(), Color(0.24, 0.96, 1.0) if actor_node.is_player else Color(1.0, 0.28, 0.35))
-				await get_tree().create_timer(0.55).timeout
+				var cut_hold := 0.26 if (_proto_cam != null and (_proto_cam.active_variant == "C" or _proto_cam.active_variant == "A") and not batch_is_signature and not batch_has_crit) else 0.55
+				await get_tree().create_timer(cut_hold, true, false, true).timeout
 			"damage_dealt":
 				var tid := String(ev["target_id"])
 				var amt := int(ev["amount"])
 				var is_crit := bool(ev["is_crit"])
 				if _actors.has(tid) and actor_node != null:
 					var tnode: DrifterActor3D = _actors[tid]
-					_cam_rig.set_mode_impact_focus(tnode.home_position, actor_node.home_position)
+					if _proto_cam != null and _proto_cam.active_variant != "B":
+						_proto_cam.set_mode_impact_focus_ex(tnode.home_position, actor_node.home_position, is_crit)
+					elif _proto_cam == null:
+						_cam_rig.set_mode_impact_focus(tnode.home_position, actor_node.home_position)
 					await _spawn_plasma_bolt(actor_node.get_muzzle_world_position(), tnode.home_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.72, 0.24) if actor_node.is_player else Color(1.0, 0.22, 0.42))
+					if _proto_cam != null and _proto_cam.active_variant == "B":
+						_proto_cam.set_mode_impact_focus_ex(tnode.home_position, actor_node.home_position, is_crit)
 					tnode.play_hit_recoil(is_crit)
-					_cam_rig.trigger_shake(0.45 if is_crit else 0.24)
+					if _proto_cam != null:
+						_proto_cam.trigger_impact_feedback(is_crit, tnode.home_position - actor_node.home_position)
+					else:
+						_cam_rig.trigger_shake(0.45 if is_crit else 0.24)
 					_spawn_impact_sparks(tnode.home_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.80, 0.24) if is_crit else Color(0.24, 0.96, 1.0))
 					var tag := ("CRIT! -%d" % amt) if is_crit else ("-%d" % amt)
 					if bool(ev["marked_bonus"]):
@@ -403,7 +783,7 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 						tag += " [GUARD]"
 					_hud.spawn_floating_popup(_cam_rig.camera, tnode.get_head_world_position(), tag, Color(1.0, 0.82, 0.20) if is_crit else Color(1.0, 0.32, 0.36))
 					_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, false)
-					await get_tree().create_timer(0.42).timeout
+					await get_tree().create_timer(0.42, true, false, true).timeout
 			"healing_applied":
 				var tid := String(ev["target_id"])
 				if _actors.has(tid):
@@ -474,9 +854,17 @@ func _spawn_plasma_bolt(from_pos: Vector3, to_pos: Vector3, col: Color) -> void:
 	_vfx_root.add_child(bolt)
 	bolt.look_at_from_position(from_pos, to_pos, Vector3.UP)
 
+	var flight_time := 0.28 if (_proto_cam != null and _proto_cam.active_variant == "B") else 0.17
 	var tw := create_tween()
-	tw.tween_property(bolt, "global_position", to_pos, 0.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(func(t: float) -> void:
+		var p := from_pos.lerp(to_pos, t)
+		bolt.global_position = p
+		if _proto_cam != null:
+			_proto_cam.notify_projectile_position(p)
+	, 0.0, 1.0, flight_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await tw.finished
+	if _proto_cam != null:
+		_proto_cam.clear_projectile_tracking()
 	bolt.queue_free()
 
 
