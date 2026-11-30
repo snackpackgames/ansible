@@ -497,9 +497,9 @@ func set_mode_victory_orbit(s_center: Vector3) -> void:
 	match active_variant:
 		"A":
 			_lerp_speed = 4.2
-			_desired_fov = 42.0
-			_desired_roll_deg = -2.2
-			_last_cut_kind = "HERO SPIN"
+			_desired_fov = 46.0
+			_desired_roll_deg = -1.6
+			_last_cut_kind = "HERO ORBIT"
 		"B":
 			_lerp_speed = 2.8
 			_desired_fov = 46.0
@@ -624,26 +624,31 @@ func _process(delta: float) -> void:
 				_desired_look = _focus_actor_pos + Vector3(0.0, 1.56 if not _is_crit_cutin else 1.62, 0.0)
 
 		Mode.VICTORY_ORBIT:
+			# Ground orbit center to floor y=0 so vertical framing aims at full Drifter bodies (0..2m), not over their hats!
+			var base_center := Vector3(_focus_actor_pos.x, 0.0, _focus_actor_pos.z)
+			var squad_z_pad := maxf(0.0, (squad_span_z - 5.0) * 0.7)
 			match active_variant:
 				"A":
-					# Classic tight FF7 hero spin around winning squad
-					var a := _mode_time * 0.88 + 0.45
-					var r := lerpf(6.2, 4.9, clampf(_mode_time / 3.0, 0.0, 1.0))
-					_desired_pos = _focus_actor_pos + Vector3(cos(a) * r, 1.85 + sin(a * 0.7) * 0.25, sin(a) * r)
-					_desired_look = _focus_actor_pos + Vector3(0.0, 1.35, 0.0)
+					# Wide elliptical FF7 hero orbit: extra Z radius keeps closest Drifter well-framed when aligned with the lineup
+					var a := _mode_time * 0.78 + 0.45
+					var pull_t := clampf(_mode_time / 3.5, 0.0, 1.0)
+					var rx := lerpf(7.8, 7.0, pull_t) + squad_z_pad * 0.5
+					var rz := lerpf(9.6, 8.8, pull_t) + squad_z_pad
+					_desired_pos = base_center + Vector3(cos(a) * rx, 2.05 + sin(a * 0.7) * 0.22, sin(a) * rz)
+					_desired_look = base_center + Vector3(0.0, 0.95, 0.0)
 				"B":
 					# Heroic front-low crane sweep framing surviving Drifters against the ringed gas giant!
 					var t := clampf(_mode_time / 2.8, 0.0, 1.0)
 					var e := 1.0 - pow(1.0 - t, 2.2)
-					_desired_pos = _focus_actor_pos + Vector3(lerpf(5.6, 3.6, e), lerpf(1.25, 2.35, e), lerpf(3.4, 6.2, e))
-					_desired_look = _focus_actor_pos + Vector3(lerpf(0.0, -0.4, e), lerpf(1.45, 1.95, e), lerpf(0.0, -1.6, e))
+					_desired_pos = base_center + Vector3(lerpf(6.8, 4.8, e), lerpf(1.45, 2.55, e), lerpf(4.6, 7.6 + squad_z_pad, e))
+					_desired_look = base_center + Vector3(lerpf(0.0, -0.4, e), lerpf(1.05, 1.45, e), lerpf(0.0, -1.2, e))
 				"C":
-					# Western posse curtain-call track left-to-right across surviving Drifters' faces
+					# Western posse curtain-call track left-to-right across surviving Drifters' full silhouettes
 					var t := clampf(_mode_time / 2.4, 0.0, 1.0)
 					var e := 1.0 - pow(1.0 - t, 2.5)
 					var z_pan := lerpf(-squad_span_z * 0.45, squad_span_z * 0.45, e)
-					_desired_pos = _focus_actor_pos + Vector3(lerpf(5.4, 6.8, e), 1.85, z_pan + 2.8)
-					_desired_look = _focus_actor_pos + Vector3(0.0, 1.38, z_pan * 0.45)
+					_desired_pos = base_center + Vector3(lerpf(6.6, 7.8, e), 1.95, z_pan + 3.4)
+					_desired_look = base_center + Vector3(0.0, 1.0, z_pan * 0.45)
 
 	# Decay transient punch & kick feedback using unscaled delta so hit-stop recovery feels snappy
 	_fov_punch = lerpf(_fov_punch, 0.0, clampf(raw_delta * 11.0, 0.0, 1.0))
