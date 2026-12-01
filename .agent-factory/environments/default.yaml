@@ -6,6 +6,14 @@ metadata:
 
 sandbox:
   type: remote
+  persist: true
+  bootstrap_model: gemini-3.5-flash-lite
+  bootstrap: |
+    Prepare the persistent Ansible development sandbox at /workspace/repo in a single concise script:
+    1. Ensure Rust (with rustfmt, clippy, and target wasm32-unknown-unknown) and Go 1.24+ are installed and on PATH.
+    2. In /workspace/repo, run `git fetch origin && git checkout master && git reset --hard origin/master && git clean -fd`.
+    3. Pre-warm build caches cleanly (`cargo test --manifest-path sim-core/Cargo.toml -q`, `bash scripts/build_wasm.sh`, `cd server && go test ./...`), piping verbose output through `tail -n 30`.
+    4. Leave `/workspace/repo` clean (`git status --short` empty; keep gitignored `sim-core/target/` and `server/assets/sim_core.wasm` warm) and reply with a 2-line version summary.
   sources:
     - type: repository
       source: https://github.com/snackpackgames/ansible

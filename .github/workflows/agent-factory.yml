@@ -21,14 +21,18 @@ on:
         description: "Command to execute"
         type: choice
         default: exec
-        options: [validate, exec, doctor, inspect, delete-triggers, status]
+        options: [validate, exec, env-warm, doctor, inspect, delete-triggers, status]
       automation:
-        description: "Automation name (when command=exec) or Interaction ID (when command=inspect)"
+        description: "Automation name (exec), environment name (env-warm), or Interaction ID (inspect)"
         type: string
         required: false
         default: wayfinding
       respect_enabled:
         description: "Skip cleanly when automation has enabled: false"
+        type: boolean
+        default: false
+      fresh_environment:
+        description: "Ignore cached warm sandbox and provision a fresh environment"
         type: boolean
         default: false
 
@@ -59,6 +63,9 @@ jobs:
         with:
           command: exec
           automation: wayfinding
+          environment: default
+          environment_id: ${{ vars.AGENT_FACTORY_ENV_ID }}
+          persist_environment: "true"
           respect_enabled: "true"
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
 
@@ -73,6 +80,9 @@ jobs:
         with:
           command: exec
           automation: implement
+          environment: default
+          environment_id: ${{ vars.AGENT_FACTORY_ENV_ID }}
+          persist_environment: "true"
           respect_enabled: "true"
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
 
@@ -86,5 +96,9 @@ jobs:
         with:
           command: ${{ inputs.command }}
           automation: ${{ inputs.automation }}
+          environment: default
+          environment_id: ${{ vars.AGENT_FACTORY_ENV_ID }}
+          persist_environment: "true"
+          fresh_environment: ${{ inputs.fresh_environment }}
           respect_enabled: ${{ inputs.respect_enabled }}
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
