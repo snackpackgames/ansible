@@ -420,6 +420,11 @@ func _enter_target_phase() -> void:
 	var skill := _find_skill(active, _selected_skill_id)
 	if skill.is_empty() or int(active["ap"]) < int(skill["ap_cost"]):
 		return
+	if _hud != null and _hud.has_method("play_primary_button_click"):
+		_hud.play_primary_button_click()
+		await get_tree().create_timer(0.50).timeout
+		if not _input_unlocked or _busy:
+			return
 	_input_phase = InputPhase.SELECT_TARGET
 	_ensure_valid_target_for_skill(active, _selected_skill_id, true)
 	var active_id := engine.get_active_combatant_id()
@@ -435,6 +440,11 @@ func _enter_target_phase() -> void:
 func _on_cancel_targeting() -> void:
 	if not _input_unlocked or _busy:
 		return
+	if _hud != null and _hud.has_method("play_back_button_click"):
+		_hud.play_back_button_click()
+		await get_tree().create_timer(0.50).timeout
+		if not _input_unlocked or _busy:
+			return
 	_input_phase = InputPhase.SELECT_COMMAND
 	for a in _actors.values():
 		(a as DrifterActor3D).set_targeted(false)
@@ -687,9 +697,9 @@ func _on_confirm_action() -> void:
 	if not _input_unlocked or _busy:
 		return
 	_input_unlocked = false
-	if _hud != null and _hud.has_method("play_draw_button_click"):
-		_hud.play_draw_button_click()
-		await get_tree().create_timer(0.12).timeout
+	if _hud != null and _hud.has_method("play_primary_button_click"):
+		_hud.play_primary_button_click()
+		await get_tree().create_timer(0.60).timeout
 		if _busy:
 			return
 	var engine := _net.get_engine()

@@ -15,11 +15,11 @@ signal cancel_targeting_pressed()
 signal recolor_squad_pressed()
 signal restart_battle_pressed()
 
-# Motion language constants (snappy, calm, Western-tactile — never floaty or bouncy)
-const TWEEN_IN_DUR := 0.22
-const TWEEN_OUT_DUR := 0.16
-const SLIDE_OFFSET_PX := 22.0
-const ROW_STAGGER_SEC := 0.028
+# Motion language constants (deliberate, smooth 0.55s-0.65s Western-cinematic cadence)
+const TWEEN_IN_DUR := 0.65
+const TWEEN_OUT_DUR := 0.55
+const SLIDE_OFFSET_PX := 40.0
+const ROW_STAGGER_SEC := 0.075
 
 var active_variant: String = "B" # Default to C2 (Cyan · Straight Top)
 var show_kit_drawer: bool = false
@@ -107,7 +107,7 @@ func replay_transition_preview() -> void:
 		_set_panel_shown(_command_panel, false, SLIDE_OFFSET_PX)
 		_command_panel_shown = false
 		var tw := create_tween()
-		tw.tween_interval(0.32)
+		tw.tween_interval(0.68)
 		tw.tween_callback(func() -> void:
 			if is_instance_valid(_command_panel) and _last_input_unlocked:
 				_command_panel_shown = true
@@ -333,9 +333,8 @@ func _build_starlight_layout(variant: String) -> void:
 	_back_btn.pressed.connect(func() -> void: cancel_targeting_pressed.emit())
 	act_row.add_child(_back_btn)
 
-	_fire_btn = PrototypeUIThemeKit.make_action_button(variant, "AIM", Vector2(86, 32), 12, true)
+	_fire_btn = PrototypeUIThemeKit.make_action_button(variant, "AIM", Vector2(94, 32), 12, true)
 	_fire_btn.pressed.connect(func() -> void:
-		_fire_btn.play_tactile_click()
 		if _is_targeting_phase:
 			confirm_action_pressed.emit()
 		elif _last_skill_id != "":
@@ -478,15 +477,20 @@ func _animate_command_rows_in() -> void:
 		row.modulate.a = 0.0
 		var tw := create_tween()
 		tw.tween_interval(float(i) * ROW_STAGGER_SEC)
-		tw.tween_property(row, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(row, "modulate:a", 1.0, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 # ============================================================================
 # Public NeonWesternHUD-Compatible API
 # ============================================================================
-func play_draw_button_click() -> void:
+func play_primary_button_click() -> void:
 	if is_instance_valid(_fire_btn):
 		_fire_btn.play_tactile_click()
+
+
+func play_back_button_click() -> void:
+	if is_instance_valid(_back_btn):
+		_back_btn.play_tactile_click()
 
 
 func set_targeting_phase(in_targeting: bool) -> void:
@@ -604,10 +608,10 @@ func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_tar
 			row.set_row_content(String(s["name"]), cost_tag, is_sel, not affordable)
 			row.modulate.a = 1.0 if (not _is_targeting_phase or is_sel) else 0.42
 			if is_sel and sid != prev_skill_id and prev_skill_id != "":
-				# Subtle 5px tactile micro-nudge when switching active skill!
-				row.position.x = 5.0
+				# Smooth 10px tactile micro-nudge when switching active skill!
+				row.position.x = 10.0
 				var ntw := create_tween()
-				ntw.tween_property(row, "position:x", 0.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				ntw.tween_property(row, "position:x", 0.0, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 			row.pressed.connect(func() -> void: skill_selected.emit(sid))
 			if is_sel:
 				selected_skill = s
@@ -624,7 +628,7 @@ func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_tar
 	if _back_btn != null:
 		_back_btn.visible = _is_targeting_phase
 	if _fire_btn != null:
-		_fire_btn.text = "DRAW" if _is_targeting_phase else "AIM"
+		_fire_btn.text = "COMMIT" if _is_targeting_phase else "AIM"
 
 	var tmode := String(selected_skill.get("target_mode", "single_enemy"))
 	if _target_readout_label != null:
@@ -635,17 +639,17 @@ func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_tar
 		elif tmode == "all_enemies":
 			_target_readout_label.text = "◎ All Outlaws"
 			_target_readout_label.add_theme_color_override("font_color", active_neon)
-			_target_hint_label.text = "Enter / A: Fire  ·  Esc / B: Back"
+			_target_hint_label.text = "Enter / A: Commit  ·  Esc / B: Back"
 		elif tmode == "self_only":
 			_target_readout_label.text = "◎ %s (Self)" % String(active["name"])
 			_target_readout_label.add_theme_color_override("font_color", PrototypeUIThemeKit.COL_CREAM)
-			_target_hint_label.text = "Enter / A: Confirm  ·  Esc / B: Back"
+			_target_hint_label.text = "Enter / A: Commit  ·  Esc / B: Back"
 		else:
 			var t_comb := engine.get_combatant(selected_target_id)
 			var t_name := String(t_comb.get("name", "Select Target")) if not t_comb.is_empty() else "Select Target"
 			_target_readout_label.text = "◎ " + t_name
 			_target_readout_label.add_theme_color_override("font_color", active_neon)
-			_target_hint_label.text = "WASD / Stick / Click  ·  Enter: Fire"
+			_target_hint_label.text = "WASD / Stick / Click  ·  Enter: Commit"
 
 
 func _build_squad_entry(c: Dictionary, is_active: bool, active_neon: Color) -> Control:

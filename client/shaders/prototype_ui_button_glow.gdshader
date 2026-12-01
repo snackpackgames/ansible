@@ -72,9 +72,9 @@ void fragment() {
 		}
 	}
 
-	if (pressed_amount > 0.5 && disabled_amount < 0.5) {
-		// Tactile press-in darkening for solid click feel
-		col *= 0.72;
+	if (pressed_amount > 0.01 && disabled_amount < 0.5) {
+		// Smooth tactile press-in darkening for both mouse clicks and keyboard/gamepad confirm!
+		col *= mix(1.0, 0.52, clamp(pressed_amount, 0.0, 1.0));
 	}
 
 	COLOR = vec4(col, alpha) * COLOR;

@@ -112,7 +112,7 @@ func set_targeted(targeted: bool) -> void:
 				_reticle_tween.kill()
 			_target_reticle.scale = Vector3.ONE * 1.42
 			_reticle_tween = create_tween()
-			_reticle_tween.tween_property(_target_reticle, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			_reticle_tween.tween_property(_target_reticle, "scale", Vector3.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_refresh_rim()
 
 

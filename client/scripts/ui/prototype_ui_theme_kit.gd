@@ -240,17 +240,34 @@ class PrototypeCommandRow:
 	var _click_tween: Tween = null
 
 	func play_tactile_click() -> void:
-		## Tactile press-in shrink (1.0 -> 0.92) + brief color darkening, then snap back to baseline.
+		## Physical mechanical button press envelope (snap-in -> visible pressed hold -> release):
+		##   0.06s snap down (scale 0.86, darkened pressed state)
+		##   0.28s hold in pressed/darkened state (so keyboard/controller press clearly registers!)
+		##   0.22s smooth release back to baseline (0.56s total).
 		pivot_offset = size * 0.5
 		if is_instance_valid(_click_tween):
 			_click_tween.kill()
 		_click_tween = create_tween()
+		# 1. Snappy press-in
 		_click_tween.set_parallel(true)
-		_click_tween.tween_property(self, "scale", Vector2(0.92, 0.92), 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_click_tween.tween_property(self, "modulate", Color(0.72, 0.76, 0.80, 1.0), 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "scale", Vector2(0.86, 0.86), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "modulate", Color(0.56, 0.62, 0.68, 1.0), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if _mat != null:
+			_click_tween.tween_method(func(v: float) -> void:
+				if _mat != null:
+					_mat.set_shader_parameter("pressed_amount", v)
+			, 0.0, 1.0, 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		# 2. Visible pressed-state hold plateau
+		_click_tween.chain().tween_interval(0.28)
+		# 3. Smooth release back to baseline
 		_click_tween.chain().set_parallel(true)
-		_click_tween.tween_property(self, "scale", Vector2.ONE, 0.085).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_click_tween.tween_property(self, "modulate", Color.WHITE, 0.085).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "modulate", Color.WHITE, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		if _mat != null:
+			_click_tween.tween_method(func(v: float) -> void:
+				if _mat != null:
+					_mat.set_shader_parameter("pressed_amount", v)
+			, 1.0, 0.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	func configure(variant: String, title_txt: String, cost_txt: String, min_w: float = 240.0) -> void:
 		var meta: Dictionary = VARIANT_META.get(variant, VARIANT_META["B"])
@@ -382,17 +399,34 @@ class PrototypeActionButton:
 	var _click_tween: Tween = null
 
 	func play_tactile_click() -> void:
-		## Tactile press-in shrink (1.0 -> 0.92) + brief color darkening, then snap back to baseline.
+		## Physical mechanical button press envelope (snap-in -> visible pressed hold -> release):
+		##   0.06s snap down (scale 0.86, darkened pressed state)
+		##   0.28s hold in pressed/darkened state (so keyboard/controller press clearly registers!)
+		##   0.22s smooth release back to baseline (0.56s total).
 		pivot_offset = size * 0.5
 		if is_instance_valid(_click_tween):
 			_click_tween.kill()
 		_click_tween = create_tween()
+		# 1. Snappy press-in
 		_click_tween.set_parallel(true)
-		_click_tween.tween_property(self, "scale", Vector2(0.92, 0.92), 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_click_tween.tween_property(self, "modulate", Color(0.72, 0.76, 0.80, 1.0), 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "scale", Vector2(0.86, 0.86), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "modulate", Color(0.56, 0.62, 0.68, 1.0), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if _mat != null:
+			_click_tween.tween_method(func(v: float) -> void:
+				if _mat != null:
+					_mat.set_shader_parameter("pressed_amount", v)
+			, 0.0, 1.0, 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		# 2. Visible pressed-state hold plateau
+		_click_tween.chain().tween_interval(0.28)
+		# 3. Smooth release back to baseline
 		_click_tween.chain().set_parallel(true)
-		_click_tween.tween_property(self, "scale", Vector2.ONE, 0.085).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_click_tween.tween_property(self, "modulate", Color.WHITE, 0.085).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_click_tween.tween_property(self, "modulate", Color.WHITE, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		if _mat != null:
+			_click_tween.tween_method(func(v: float) -> void:
+				if _mat != null:
+					_mat.set_shader_parameter("pressed_amount", v)
+			, 1.0, 0.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	func configure(variant: String, is_primary: bool = false) -> void:
 		var meta: Dictionary = VARIANT_META.get(variant, VARIANT_META["B"])
