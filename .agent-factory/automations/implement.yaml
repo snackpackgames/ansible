@@ -12,8 +12,9 @@ schedule: "0 2 * * *"
 environment: default
 
 runtime:
-  model: gemini-3.8-flash
-  max_total_tokens: 500000
+  model: gemini-3.5-flash-lite
+  max_total_tokens: 400000
+  max_cumulative_tokens: 2500000
   execution_timeout_seconds: 1800
 
 prompt:
@@ -31,4 +32,5 @@ prompt:
       - Read `GLOSSARY.md`, `docs/agents/domain.md`, `docs/agents/triage-labels.md`, `documentation/adr/0001-godot-nakama-rust-wasm-stack.md`, and relevant files under `documentation/wayfinder/resolutions/` before changing combat simulation, server RPCs, or Godot client architecture.
       - Keep the `sim-core/` Rust simulation deterministic, pass `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, and verify the WASM + Go bridge (`bash scripts/build_wasm.sh` builds gitignored `server/assets/sim_core.wasm` for Go tests; keep tracked files clean for CI's `git diff --exit-code` check).
       - Never create nested git worktrees inside `/workspace/repo` (Godot recursively scans subdirectories).
+      - **Token & speed discipline (persistent sandbox):** Toolchains (`cargo`, `rustup`, `wasm32-unknown-unknown`, `go`) and gitignored `sim-core/target/` are pre-warmed—do NOT run `git clean -fdx` or reinstall toolchains unless missing. Keep command output compact (`cargo test -q`, `go test ./...`, pipe verbose output through `tail -n 60`) and edit files cleanly in minimal turns.
       - `bash scripts/test.sh` runs Rust, WASM, Go, and Godot GUT headless tests (skipping Godot without `--strict` if Godot 4.5+ is absent in the sandbox). Include a concise summary, exact test output (explicitly noting if Godot headless tests could not run in the sandbox), and `Closes #<n>` in the PR body.
