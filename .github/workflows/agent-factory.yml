@@ -11,10 +11,10 @@ on:
       - ".agent-factory/**"
       - ".github/workflows/agent-factory.yml"
   schedule:
-    # 01:00 PST (09:00 UTC) -> nightly wayfinding
-    - cron: "0 9 * * *"
-    # 02:00 PST (10:00 UTC) -> nightly implement (skips cleanly while enabled: false)
-    - cron: "0 10 * * *"
+    # 01:17 PST (09:17 UTC) -> nightly wayfinding (offset off :00 to avoid GitHub cron drops)
+    - cron: "17 9 * * *"
+    # 02:17 PST (10:17 UTC) -> nightly implement (offset off :00 to avoid GitHub cron drops)
+    - cron: "17 10 * * *"
   workflow_dispatch:
     inputs:
       command:
@@ -49,7 +49,7 @@ jobs:
           command: validate
 
   scheduled-wayfinding:
-    if: github.event_name == 'schedule' && github.event.schedule == '0 9 * * *'
+    if: github.event_name == 'schedule' && github.event.schedule == '17 9 * * *'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -63,7 +63,7 @@ jobs:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
 
   scheduled-implement:
-    if: github.event_name == 'schedule' && github.event.schedule == '0 10 * * *'
+    if: github.event_name == 'schedule' && github.event.schedule == '17 10 * * *'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 40

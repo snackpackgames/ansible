@@ -1,0 +1,75 @@
+name: PR Triage
+
+# Classifies open PRs into `merge:low-risk` or `merge:high-risk`, posts the
+# `pr-triage` commit status on exact low-risk head SHAs, and never merges or
+# executes untrusted PR code. Policy: docs/agents/pr-triage.md
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  schedule:
+    # Twice daily (off top-of-the-hour to avoid GitHub Actions cron drops):
+    # 10:43 UTC (02:43 PST, after nightly implement) and 18:43 UTC (10:43 PST).
+    - cron: "43 10,18 * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional single PR number to triage (blank = all open PRs)"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Evaluate without modifying labels, statuses, or comments"
+        type: boolean
+        default: false
+
+concurrency:
+  group: pr-triage
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: write
+  checks: read
+  actions: read
+
+jobs:
+  triage:
+    # For workflow_run, only triage PR-triggered CI runs (ignore push-to-master CI).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Always checks out default branch (master), never untrusted PR code.
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Run deterministic hard rules (H1-H12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          mkdir -p logs
+          if [[ -n "$PR_NUMBER" ]]; then
+            python3 scripts/pr_triage_rules.py "$PR_NUMBER" | tee logs/pr-triage-verdicts.txt
+          else
+            python3 scripts/pr_triage_rules.py --all | tee logs/pr-triage-verdicts.txt
+          fi
+
+      - name: Run zero-tool Gemini judgment (J1-J5) and apply verdicts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || 'gemini-3.8-flash' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=(--verdicts logs/pr-triage-verdicts.txt --model "$TRIAGE_MODEL")
+          if [[ "$DRY_RUN" == "true" ]]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 scripts/pr_triage_judge.py "${ARGS[@]}"
