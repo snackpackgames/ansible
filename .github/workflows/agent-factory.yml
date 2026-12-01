@@ -21,9 +21,9 @@ on:
         description: "Command to execute"
         type: choice
         default: exec
-        options: [validate, exec, doctor, delete-triggers, status]
+        options: [validate, exec, doctor, inspect, delete-triggers, status]
       automation:
-        description: "Automation name (required when command=exec)"
+        description: "Automation name (when command=exec) or Interaction ID (when command=inspect)"
         type: string
         required: false
         default: wayfinding
