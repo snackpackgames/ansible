@@ -10,6 +10,7 @@ signal camera_mode_changed(mode_label: String)
 enum Mode {
 	ESTABLISHING_SWEEP,
 	IDLE_ORBIT,
+	COMMAND_TACTICAL_3Q,
 	COMMAND_OVER_SHOULDER,
 	TARGET_LOCK,
 	ACTION_CUTIN,
@@ -57,6 +58,8 @@ func get_mode_label() -> String:
 			return "CAM // ESTABLISHING SWEEP"
 		Mode.IDLE_ORBIT:
 			return "CAM // FRONTIER DRIFT"
+		Mode.COMMAND_TACTICAL_3Q:
+			return "CAM // TACTICAL 3/4 VIEW"
 		Mode.COMMAND_OVER_SHOULDER:
 			return "CAM // HIGH-NOON SHOULDER"
 		Mode.TARGET_LOCK:
@@ -87,6 +90,25 @@ func set_mode_idle_orbit() -> void:
 	_lerp_speed = 2.8
 	_desired_roll_deg = 0.0
 	_desired_fov = 46.0
+	camera_mode_changed.emit(get_mode_label())
+
+
+func set_mode_tactical_overview(actor_pos: Vector3, target_pos: Vector3 = Vector3(4.5, 1.0, 0.0)) -> void:
+	## Zoomed-out overhead 3/4 view so every Drifter and every enemy row is
+	## unobstructed, separated in screen space, and effortless to pick diegetically.
+	current_mode = Mode.COMMAND_TACTICAL_3Q
+	_mode_time = 0.0
+	_focus_actor_pos = actor_pos
+	_focus_target_pos = target_pos
+	_lerp_speed = 4.6
+	_desired_fov = 46.0
+	_desired_roll_deg = 0.0
+
+	# Overhead 3/4 tactical diorama angle: separates both front/back rows cleanly above HUD
+	var bias_x := clampf(target_pos.x * 0.10, -0.5, 0.6)
+	var bias_z := clampf(target_pos.z * 0.08, -0.35, 0.35)
+	_desired_pos = Vector3(-0.2 + bias_x * 0.35, 8.4, 15.0)
+	_desired_look = Vector3(0.0 + bias_x, 0.25, 0.85 + bias_z)
 	camera_mode_changed.emit(get_mode_label())
 
 
@@ -196,6 +218,12 @@ func _process(delta: float) -> void:
 			var angle := _mode_time * 0.24
 			_desired_pos = Vector3(sin(angle) * 4.2, 3.3 + sin(_mode_time * 0.5) * 0.25, 9.2 + cos(angle) * 1.4)
 			_desired_look = Vector3(0.0, 1.35, 0.0)
+		Mode.COMMAND_TACTICAL_3Q:
+			# Ultra-gentle breathing settle on the wide overhead 3/4 tactical view
+			var bias_x := clampf(_focus_target_pos.x * 0.10, -0.5, 0.6)
+			var bias_z := clampf(_focus_target_pos.z * 0.08, -0.35, 0.35)
+			_desired_pos = Vector3(-0.2 + bias_x * 0.35 + sin(_mode_time * 0.45) * 0.14, 8.4 + sin(_mode_time * 0.6) * 0.06, 15.0)
+			_desired_look = Vector3(0.0 + bias_x, 0.25, 0.85 + bias_z)
 		Mode.COMMAND_OVER_SHOULDER:
 			# Subtle handheld breathing drift
 			var sway := sin(_mode_time * 1.3) * 0.16

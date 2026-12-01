@@ -33,8 +33,10 @@ var _recoil_offset: Vector3 = Vector3.ZERO
 var _lunge_offset: Vector3 = Vector3.ZERO
 var _is_active_turn: bool = false
 var _is_targeted: bool = false
+var _is_hovered: bool = false
 var _is_guarding: bool = false
 var _death_tilt: float = 0.0
+var _reticle_tween: Tween = null
 
 
 func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
@@ -89,18 +91,49 @@ func get_head_world_position() -> Vector3:
 	return global_position + Vector3(0.0, 2.35, 0.0)
 
 
+func get_hit_center_world_position() -> Vector3:
+	return global_position + Vector3(0.0, 1.15, 0.0)
+
+
 func set_active_turn(active: bool) -> void:
 	_is_active_turn = active
 	if _turn_ring != null:
 		_turn_ring.visible = active and is_alive
-	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("rim_amount", 0.75 if active else 0.25)
+	_refresh_rim()
 
 
 func set_targeted(targeted: bool) -> void:
+	var changed := targeted != _is_targeted
 	_is_targeted = targeted
 	if _target_reticle != null:
 		_target_reticle.visible = targeted and is_alive
+		if targeted and is_alive and changed:
+			if is_instance_valid(_reticle_tween):
+				_reticle_tween.kill()
+			_target_reticle.scale = Vector3.ONE * 1.42
+			_reticle_tween = create_tween()
+			_reticle_tween.tween_property(_target_reticle, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_refresh_rim()
+
+
+func set_hovered(hovered: bool) -> void:
+	if _is_hovered == hovered:
+		return
+	_is_hovered = hovered
+	_refresh_rim()
+
+
+func _refresh_rim() -> void:
+	if _shader_mat == null:
+		return
+	var rim := 0.25
+	if _is_targeted and is_alive:
+		rim = 0.90
+	elif _is_hovered and is_alive:
+		rim = 0.62
+	elif _is_active_turn and is_alive:
+		rim = 0.75
+	_shader_mat.set_shader_parameter("rim_amount", rim)
 
 
 func set_guarding(guarding: bool) -> void:
@@ -188,7 +221,7 @@ func _build_ground_indicators() -> void:
 
 	var ret_mat := StandardMaterial3D.new()
 	ret_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ret_mat.albedo_color = Color(1.0, 0.72, 0.20)
+	ret_mat.albedo_color = Color(0.22, 0.94, 1.0)
 	var ret_ring := MeshInstance3D.new()
 	var r_mesh := TorusMesh.new()
 	r_mesh.inner_radius = 0.82
@@ -199,6 +232,18 @@ func _build_ground_indicators() -> void:
 	ret_ring.material_override = ret_mat
 	ret_ring.rotation.x = PI * 0.5
 	_target_reticle.add_child(ret_ring)
+
+	# Flat ground lock-on ring inside reticle so target reads 100% clearly from overhead 3/4 view!
+	var ground_ring := MeshInstance3D.new()
+	var g_mesh := TorusMesh.new()
+	g_mesh.inner_radius = 0.86
+	g_mesh.outer_radius = 1.02
+	g_mesh.rings = 20
+	g_mesh.ring_segments = 8
+	ground_ring.mesh = g_mesh
+	ground_ring.material_override = ret_mat
+	ground_ring.position = Vector3(0.0, -1.26, 0.0)
+	_target_reticle.add_child(ground_ring)
 
 	for i in range(4):
 		var prong := MeshInstance3D.new()
