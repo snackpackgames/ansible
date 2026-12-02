@@ -30,9 +30,11 @@ pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
 }
 
 fn pack_output(bytes: Vec<u8>) -> u64 {
-    let len = bytes.len() as u64;
-    let ptr = bytes.as_ptr() as u64;
-    std::mem::forget(bytes);
+    let mut b = bytes;
+    b.shrink_to_fit();
+    let len = b.len() as u64;
+    let ptr = b.as_ptr() as u64;
+    std::mem::forget(b);
     (ptr << 32) | len
 }
 
@@ -47,6 +49,7 @@ unsafe fn read_utf8(ptr: *const u8, len: usize) -> Result<String, String> {
 #[derive(serde::Deserialize)]
 struct NewBattleInput {
     battle_id: String,
+    #[serde(deserialize_with = "crate::types::deserialize_u64_from_string_or_int")]
     seed: u64,
 }
 
@@ -61,10 +64,13 @@ pub unsafe extern "C" fn wasm_battle_new(ptr: *const u8, len: usize) -> u64 {
     {
         Ok(inp) => {
             let state = create_default_battle(inp.battle_id, inp.seed);
-            serde_json::to_vec(&state)
-                .unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}").into_bytes())
+            serde_json::to_vec(&state).unwrap_or_else(|e| {
+                serde_json::json!({ "error": e.to_string() })
+                    .to_string()
+                    .into_bytes()
+            })
         }
-        Err(err) => format!("{{\"error\":\"{err}\"}}").into_bytes(),
+        Err(err) => serde_json::json!({ "error": err }).to_string().into_bytes(),
     };
     pack_output(json_out)
 }
@@ -80,10 +86,15 @@ pub unsafe extern "C" fn wasm_battle_step(ptr: *const u8, len: usize) -> u64 {
     {
         Ok(req) => {
             let resp = step_battle(req);
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|e| format!("{{\"ok\":false,\"error\":\"{e}\"}}").into_bytes())
+            serde_json::to_vec(&resp).unwrap_or_else(|e| {
+                serde_json::json!({ "ok": false, "error": e.to_string() })
+                    .to_string()
+                    .into_bytes()
+            })
         }
-        Err(err) => format!("{{\"ok\":false,\"error\":\"{err}\"}}").into_bytes(),
+        Err(err) => serde_json::json!({ "ok": false, "error": err })
+            .to_string()
+            .into_bytes(),
     };
     pack_output(json_out)
 }
@@ -100,10 +111,14 @@ pub unsafe extern "C" fn wasm_shared_squad_reward(ptr: *const u8, len: usize) ->
         Ok(req) => {
             let resp = evaluate_shared_squad_reward(&req);
             serde_json::to_vec(&resp).unwrap_or_else(|e| {
-                format!("{{\"allowed\":false,\"reason\":\"{e}\"}}").into_bytes()
+                serde_json::json!({ "allowed": false, "reason": e.to_string() })
+                    .to_string()
+                    .into_bytes()
             })
         }
-        Err(err) => format!("{{\"allowed\":false,\"reason\":\"{err}\"}}").into_bytes(),
+        Err(err) => serde_json::json!({ "allowed": false, "reason": err })
+            .to_string()
+            .into_bytes(),
     };
     pack_output(json_out)
 }
@@ -177,7 +192,7 @@ mod tests {
                 if state.outcome != BattleOutcome::Ongoing {
                     break;
                 }
-                let active_id = state.turn_order[state.current_turn_idx].clone();
+                let active_id = state.turn_order[state.current_turn_idx as usize].clone();
                 let actor = state
                     .combatants
                     .iter()
@@ -248,5 +263,15 @@ mod tests {
         assert_eq!(res.lender_scrap_granted, 15);
         assert_eq!(res.new_earned_today, 100);
         assert!(res.cap_reached);
+    }
+
+    #[test]
+    fn error_json_serialization_handles_quotes_and_backslashes() {
+        let err_msg = r#"invalid input with "quotes" and \ backslash"#;
+        let json_bytes = serde_json::json!({ "error": err_msg })
+            .to_string()
+            .into_bytes();
+        let parsed: serde_json::Value = serde_json::from_slice(&json_bytes).unwrap();
+        assert_eq!(parsed["error"].as_str().unwrap(), err_msg);
     }
 }

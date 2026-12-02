@@ -1,24 +1,16 @@
+use rand_chacha::ChaCha8Rng;
+use rand_core::{RngCore, SeedableRng};
+
 use crate::types::*;
 
-/// Deterministic xorshift64 PRNG so Nakama WASM and local runs produce identical rolls.
-pub fn next_rng(state: &mut u64) -> u64 {
-    let mut x = if *state == 0 {
-        0x9E37_79B9_7F4A_7C15
-    } else {
-        *state
-    };
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    *state = x;
-    x
-}
-
-fn rng_range(state: &mut u64, max_exclusive: u64) -> u64 {
+pub fn rng_range(state: &mut u64, max_exclusive: u64) -> u64 {
     if max_exclusive == 0 {
         return 0;
     }
-    next_rng(state) % max_exclusive
+    let mut rng = ChaCha8Rng::seed_from_u64(*state);
+    let val = rng.next_u64();
+    *state = rng.next_u64();
+    val % max_exclusive
 }
 
 pub fn create_default_battle(battle_id: String, seed: u64) -> BattleState {
@@ -380,9 +372,11 @@ pub fn create_default_battle(battle_id: String, seed: u64) -> BattleState {
     let turn_ids: Vec<String> = turn_order.into_iter().map(|(_, _, id)| id).collect();
 
     BattleState {
+        schema_version: 1,
         battle_id,
         seed,
         rng_state: seed ^ 0xA5A5_5A5A_1234_5678,
+        seq: 0,
         round: 1,
         turn_order: turn_ids,
         current_turn_idx: 0,
@@ -394,7 +388,7 @@ pub fn create_default_battle(battle_id: String, seed: u64) -> BattleState {
 pub fn active_combatant_id(state: &BattleState) -> Option<&str> {
     state
         .turn_order
-        .get(state.current_turn_idx)
+        .get(state.current_turn_idx as usize)
         .map(|s| s.as_str())
 }
 
@@ -460,7 +454,7 @@ fn check_outcome(state: &mut BattleState, events: &mut Vec<BattleEvent>) -> Batt
 }
 
 fn advance_to_next_living_actor(state: &mut BattleState) {
-    let total = state.turn_order.len();
+    let total = state.turn_order.len() as u32;
     if total == 0 {
         return;
     }
@@ -470,7 +464,7 @@ fn advance_to_next_living_actor(state: &mut BattleState) {
             state.current_turn_idx = 0;
             state.round += 1;
         }
-        let id = state.turn_order[state.current_turn_idx].clone();
+        let id = state.turn_order[state.current_turn_idx as usize].clone();
         if let Some(idx) = find_idx(state, &id) {
             if state.combatants[idx].alive {
                 return;
@@ -553,6 +547,7 @@ pub fn step_battle(mut req: BattleStepRequest) -> BattleStepResponse {
         Some(i) if state.combatants[i].alive => i,
         _ => {
             advance_to_next_living_actor(state);
+            state.seq += 1;
             return BattleStepResponse {
                 ok: true,
                 error: None,
@@ -600,6 +595,7 @@ pub fn step_battle(mut req: BattleStepRequest) -> BattleStepResponse {
             if check_outcome(state, &mut events) == BattleOutcome::Ongoing {
                 advance_to_next_living_actor(state);
             }
+            state.seq += 1;
             return BattleStepResponse {
                 ok: true,
                 error: None,
@@ -850,6 +846,7 @@ pub fn step_battle(mut req: BattleStepRequest) -> BattleStepResponse {
 
     // === 5 & 6. POST-EXEC VALIDATION & TRIGGERS ===
     if check_outcome(state, &mut events) != BattleOutcome::Ongoing {
+        state.seq += 1;
         return BattleStepResponse {
             ok: true,
             error: None,
@@ -883,6 +880,7 @@ pub fn step_battle(mut req: BattleStepRequest) -> BattleStepResponse {
         }
     }
 
+    state.seq += 1;
     BattleStepResponse {
         ok: true,
         error: None,
