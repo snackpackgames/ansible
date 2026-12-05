@@ -1,16 +1,21 @@
 """Export a model collection to GLB for the Godot client, then verify the file.
 
 Run headless from the repo root:
-  blender -b assets/mystic/signal_mystic.blend --python assets/export_glb.py -- \
+  blender -b assets/mystic/signal_mystic.blend --python assets/export_glb.py --
       --out client/assets/characters/signal_mystic/signal_mystic.glb [--collection Model]
+      [--copy assets/mystic/textures/T_SignalMystic_Regions.png ...]
+  (one command; wrapped here for reading)
 
 The export applies modifiers (Mirror, Solidify), keeps object names, embeds the textures
 and keeps their nearest-neighbour sampling. The GLB is then re-imported into an empty
 scene and checked: height, triangle count, objects, materials and texture filtering.
 Exits non-zero if the export or any check fails, so it can gate CI or a pre-PR step.
+--copy puts extra files the game needs beside the GLB (the palette region map and the
+reference palette resource), keeping their names.
 """
 import argparse
 import os
+import shutil
 import sys
 
 import bpy
@@ -21,6 +26,7 @@ def parse():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", required=True, help="GLB path to write")
     ap.add_argument("--collection", default="Model", help="collection holding the parts")
+    ap.add_argument("--copy", nargs="*", default=[], help="extra files to copy beside the GLB")
     return ap.parse_args(argv)
 
 
@@ -97,6 +103,10 @@ def main():
         problems.append("a texture lost nearest-neighbour filtering")
     if problems:
         sys.exit("export_glb: FAILED: " + "; ".join(problems))
+    for src in args.copy:
+        dst = os.path.join(os.path.dirname(out), os.path.basename(src))
+        shutil.copyfile(src, dst)
+        print(f"export_glb: copied {src} -> {dst}")
     print("export_glb: ok")
 
 
