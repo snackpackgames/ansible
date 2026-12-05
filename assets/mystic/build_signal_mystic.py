@@ -169,9 +169,30 @@ P = {
                 ("belt", "belt"), ("gloves", "glove"), ("boots", "boot"), ("metal", "metal"),
                 ("screen", "glow")],
     "material_regions": {"MS_Screen": "screen"},
-    # CRT face, in screen UV (0-1, v up): eyes (x offset from centre, v, half-width,
-    # half-height); mouth arc (centre v, radius, cut-off v, half-thickness)
-    "smile": ((0.195, 0.719, 0.0585, 0.0845), (0.708, 0.403, 0.526, 0.0455)),
+    # CRT faces (emoticons), in screen UV (0-1, v up). Each is a list of glowing shapes:
+    #   ("eyes",)                         the shared square eyes, P["face_eyes"]
+    #   ("eyes", x offset, v, half-w, half-h)   eyes of a different shape (a squint)
+    #   ("rect", cx, cy, half-w, half-h)
+    #   ("arc", cx, cy, radius, half-thickness, v min, v max)   ring cut to a v band
+    #   ("disc", cx, cy, radius, v min, v max)                   filled, cut to a v band
+    #   ("line", x0, y0, x1, y1, half-thickness)
+    # "eyes" and "line" (brows) shapes make up the eyes feature, the rest the mouth; the
+    # client's CRT face shader squashes and stretches the two separately. "smile" is the
+    # default face baked into T_SignalMystic_Screen; every face is also written as a mask,
+    # T_SignalMystic_FaceMask_<name>.png (R = eyes, G = mouth), for the animated screen.
+    "face_eyes": (0.195, 0.719, 0.0585, 0.0845),  # x offset from centre, v, half-w, half-h
+    "faces": {
+        "smile": [("eyes",), ("arc", 0.5, 0.708, 0.403, 0.0455, -1, 0.526)],        # :)
+        "grin": [("eyes",), ("disc", 0.5, 0.58, 0.32, -1, 0.58)],                    # :D
+        "sad": [("eyes",), ("arc", 0.5, -0.02, 0.42, 0.0455, 0.30, 2)],             # :(
+        "angry": [("eyes", 0.195, 0.69, 0.0585, 0.05),                              # >:|
+                  ("line", 0.17, 0.86, 0.38, 0.79, 0.032),
+                  ("line", 0.83, 0.86, 0.62, 0.79, 0.032), ("rect", 0.5, 0.38, 0.22, 0.04)],
+        "surprised": [("eyes",), ("arc", 0.5, 0.36, 0.11, 0.04, -1, 2)],             # :o
+        "neutral": [("eyes",), ("rect", 0.5, 0.40, 0.14, 0.04)],                     # :l
+        "cat": [("eyes",), ("arc", 0.385, 0.50, 0.115, 0.042, -1, 0.50),            # :3
+                ("arc", 0.615, 0.50, 0.115, 0.042, -1, 0.50)],
+    },
 }
 
 COLORS = {
@@ -1176,19 +1197,48 @@ def _save_image(name, arr, path, data=False):
     return img
 
 
-def paint_screen():
-    """64x64 CRT face: dark teal glass, scanlines, a glowing smiley with a soft halo."""
+def face_masks(name):
+    """(eyes, mouth) 64x64 0/1 masks of a face from P["faces"], rows bottom-up (v up)."""
+    s = P["screen_size"]
+    y, x = np.mgrid[0:s, 0:s] + 0.5
+    u, v = x / s, y / s
+    eyes, mouth = np.zeros((s, s)), np.zeros((s, s))
+    for shape in P["faces"][name]:
+        kind, *a = shape
+        if kind == "eyes":
+            ex, ev, ew, eh = a or P["face_eyes"]
+            hit = ((np.abs(u - (0.5 - ex)) < ew) | (np.abs(u - (0.5 + ex)) < ew)) & (np.abs(v - ev) < eh)
+        elif kind == "rect":
+            cx, cy, hw, hh = a
+            hit = (np.abs(u - cx) < hw) & (np.abs(v - cy) < hh)
+        elif kind == "arc":
+            cx, cy, r, t, v0, v1 = a
+            hit = (np.abs(np.hypot(u - cx, v - cy) - r) < t) & (v > v0) & (v < v1)
+        elif kind == "disc":
+            cx, cy, r, v0, v1 = a
+            hit = (np.hypot(u - cx, v - cy) < r) & (v > v0) & (v < v1)
+        elif kind == "line":
+            x0, y0, x1, y1, t = a
+            pts = np.stack([u, v, np.zeros_like(u)], -1).reshape(-1, 3)
+            hit = (_seg_dist(pts, [(x0, y0, 0)], [(x1, y1, 0)]) < t).reshape(s, s)
+        else:
+            raise ValueError(f"unknown face shape {kind!r}")
+        if kind in ("eyes", "line"):
+            eyes = np.maximum(eyes, hit)
+        else:
+            mouth = np.maximum(mouth, hit)
+    return eyes, mouth
+
+
+def paint_screen(name="smile"):
+    """64x64 CRT face: dark teal glass, scanlines, a glowing emoticon with a soft halo.
+    The client's crt_face.gdshader draws the same look live from the face masks."""
     s = P["screen_size"]
     y, x = np.mgrid[0:s, 0:s] + 0.5
     u, v = x / s, y / s
     vign = 1 - 0.5 * ((u - 0.5) ** 2 + (v - 0.5) ** 2) * 2
     img = _pal("screen")[None, None] * vign[..., None] * 1.3
-    (ex, ev, ew, eh), (mv, mr, mtop, mt) = P["smile"]
-    face = np.zeros((s, s))
-    for x0 in (0.5 - ex, 0.5 + ex):  # eyes
-        face = np.maximum(face, (np.abs(u - x0) < ew) & (np.abs(v - ev) < eh))
-    r = np.hypot(u - 0.5, v - mv)  # mouth: lower arc of a circle, cut off at mtop
-    face = np.maximum(face, (np.abs(r - mr) < mt) & (v < mtop))
+    face = np.maximum(*face_masks(name))
     halo = np.zeros_like(face)
     for dy in range(-2, 3):
         for dx in range(-2, 3):
@@ -1264,8 +1314,12 @@ def texture(col):
     _save_image("T_SignalMystic_Regions", np.repeat(regions[..., None] / 255.0, 3, axis=2),
                 os.path.join(folder, "T_SignalMystic_Regions.png"), data=True)
     write_palette_tres(os.path.join(folder, "signal_mystic_palette.tres"))
-    scr = paint_screen()
+    scr = paint_screen("smile")
     s_img = _save_image("T_SignalMystic_Screen", scr, os.path.join(folder, "T_SignalMystic_Screen.png"))
+    for face in P["faces"]:  # animated-screen masks (not used by the .blend's material)
+        eyes, mouth = face_masks(face)
+        _save_image(f"T_SignalMystic_FaceMask_{face}", np.stack([eyes, mouth, eyes * 0], -1),
+                    os.path.join(folder, f"T_SignalMystic_FaceMask_{face}.png"), data=True)
     body = _textured_material("M_SignalMystic", a_img, e_img, P["emit_strength"])
     screen = _textured_material("MS_Screen", s_img, s_img, 3.0)
     for ob in objs:

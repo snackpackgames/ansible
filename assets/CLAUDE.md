@@ -96,6 +96,11 @@ good review render.
   shading. Signal Mystic's build script (`P["regions"]`) is the worked example. Copy both
   files beside the GLB with `export_glb.py --copy`, and keep the region map's import
   lossless with no mipmaps and `detect_3d/compress_to=0`, or the IDs get corrupted.
+- **Animated screens** (CRT faces): describe each face as shapes in `P["faces"]` and
+  write it as a mask (R = eyes and brows, G = mouth, one texel per screen pixel, same
+  lossless import). `CrtFace` puts `crt_face.gdshader` on the screen surface, which
+  scrolls the scanlines and squash-and-stretches between faces. Copy the masks beside
+  the GLB with `--copy`.
 - **Rig** (characters): place joints on the front and side renders using a 5 cm grid, and
   use standard bone names. Pose-test with arms up, a step and a head turn, render each pose,
   and report where the mesh stretches. Paint weights by body part (cloth follows the limb
