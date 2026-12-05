@@ -11,6 +11,7 @@ signal target_selected(target_id: String)
 signal confirm_action_pressed()
 signal recolor_squad_pressed()
 signal restart_battle_pressed()
+signal retry_connection_pressed()
 
 const HOLO_SHADER: Shader = preload("res://shaders/neon_western_holo.gdshader")
 
@@ -48,6 +49,8 @@ var _popups_layer: Control
 var _end_modal: PanelContainer
 var _end_title: Label
 var _end_body: Label
+var _boot_gate_modal: PanelContainer
+var _boot_gate_body: Label
 
 var _enemy_plates: Dictionary = {}
 var _current_skill_id: String = ""
@@ -369,12 +372,60 @@ func _build_ui() -> void:
 	restart_btn.pressed.connect(func() -> void: restart_battle_pressed.emit())
 	end_vb.add_child(restart_btn)
 
+	# === PRODUCTION CONNECTION REQUIRED / RETRY BOOT GATE MODAL ===
+	_boot_gate_modal = PanelContainer.new()
+	_boot_gate_modal.name = "BootGateModal"
+	_boot_gate_modal.set_anchors_preset(Control.PRESET_CENTER)
+	_boot_gate_modal.offset_left = -260
+	_boot_gate_modal.offset_right = 260
+	_boot_gate_modal.offset_top = -120
+	_boot_gate_modal.offset_bottom = 120
+	_boot_gate_modal.add_theme_stylebox_override("panel", _make_western_style(COL_CRIMSON, COL_BG_DARK, 3, 12))
+	_boot_gate_modal.visible = false
+	_root.add_child(_boot_gate_modal)
+
+	var gate_vb := VBoxContainer.new()
+	gate_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	gate_vb.add_theme_constant_override("separation", 12)
+	_boot_gate_modal.add_child(gate_vb)
+
+	var gate_title := Label.new()
+	gate_title.text = "CONNECTION REQUIRED"
+	gate_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gate_title.add_theme_color_override("font_color", COL_CRIMSON)
+	gate_title.add_theme_font_size_override("font_size", 22)
+	gate_vb.add_child(gate_title)
+
+	_boot_gate_body = Label.new()
+	_boot_gate_body.text = "Unable to reach Ansible frontier servers. Check your connection and retry."
+	_boot_gate_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boot_gate_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_boot_gate_body.add_theme_color_override("font_color", COL_TEXT)
+	_boot_gate_body.add_theme_font_size_override("font_size", 14)
+	gate_vb.add_child(_boot_gate_body)
+
+	var retry_btn := Button.new()
+	retry_btn.name = "RetryConnectionButton"
+	retry_btn.text = "↻ RETRY CONNECTION"
+	retry_btn.custom_minimum_size = Vector2(220, 40)
+	_style_neon_button(retry_btn, COL_AMBER)
+	retry_btn.pressed.connect(func() -> void: retry_connection_pressed.emit())
+	gate_vb.add_child(retry_btn)
+
 	# Floating damage/status popups render on top of all HUD panels
 	_popups_layer = Control.new()
 	_popups_layer.name = "PopupsLayer"
 	_popups_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_popups_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_popups_layer)
+
+
+func set_boot_gate_visible(active: bool, reason: String = "") -> void:
+	if _boot_gate_modal == null:
+		return
+	_boot_gate_modal.visible = active
+	if _boot_gate_body != null and reason != "":
+		_boot_gate_body.text = reason
 
 
 func set_camera_label(label: String) -> void:
