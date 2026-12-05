@@ -161,6 +161,14 @@ P = {
     "trim": (0.018, 0.013),       # coat edge trim: magenta band at the edge, cyan band inside
     "pocket": ((0.25, 1.10), (0.29, 0.96)),  # (x, z) ends of the hip pocket slit (+X side)
     "emit_strength": 0.8,
+    # recolourable palette regions, in ID order (the region map stores the ID per texel):
+    # (name, palette entry giving its reference colour). 0 = fixed: never recoloured.
+    # "screen" is applied to the whole CRT screen material rather than painted.
+    "regions": [("fixed", None), ("coat", "coat"), ("trim_outer", "magenta"), ("trim_inner", "cyan"),
+                ("shirt", "shirt"), ("pants", "pants"), ("bandana", "scarf"), ("straps", "strap"),
+                ("belt", "belt"), ("gloves", "glove"), ("boots", "boot"), ("metal", "metal"),
+                ("screen", "glow")],
+    "material_regions": {"MS_Screen": "screen"},
     # CRT face, in screen UV (0-1, v up): eyes (x offset from centre, v, half-width,
     # half-height); mouth arc (centre v, radius, cut-off v, half-thickness)
     "smile": ((0.195, 0.719, 0.0585, 0.0845), (0.708, 0.403, 0.526, 0.0455)),
@@ -936,11 +944,24 @@ def _bands(d):
     return d < m, (d >= m) & (d < m + c)
 
 
-def _apply_trim(rgb, emit, d):
+def _apply_trim(rgb, emit, reg, d):
     mag, cy = _bands(d)
-    for mask, name in ((mag, "magenta"), (cy, "cyan")):
+    for mask, name, region in ((mag, "magenta", "trim_outer"), (cy, "cyan", "trim_inner")):
         rgb[mask] = _pal(name)
         emit[mask] = _pal(name)
+        reg[mask] = _region(region)
+
+
+def _region(name):
+    """Palette-region ID (index into P["regions"]); 0 = fixed colour."""
+    return next(i for i, (n, _) in enumerate(P["regions"]) if n == name)
+
+
+# which palette region each part paints into before its details override it
+PART_REGION = {"SM_Coat": "coat", "SM_Collar": "coat", "SM_Sleeves": "coat", "SM_Shirt": "shirt",
+               "SM_Neck": "shirt", "SM_Bandana": "bandana", "SM_Straps": "straps",
+               "SM_Hands": "gloves", "SM_Boots": "boots", "SM_Trousers": "pants", "SM_Legs": "pants",
+               "SM_Head": "metal", "SM_Pack": "metal"}
 
 
 def _boundary_segments(ob, keep):
@@ -964,10 +985,11 @@ def _face_tag(ob, test):
 
 
 def paint_part(ob, p, n, face):
-    """Albedo and emission for each sample of one part."""
+    """Albedo, emission and palette-region ID for each sample of one part."""
     name = ob.name
     N = len(p)
     emit = np.zeros((N, 3))
+    reg = np.full(N, _region(PART_REGION.get(name, "fixed")))
     ax = np.abs(p[:, 0])
     if name == "SM_Coat":
         rgb = _grimy(p, n, _pal("coat"))
@@ -977,13 +999,13 @@ def paint_part(ob, p, n, face):
         slit = (_seg_dist(p, pa, pb) < 0.007) & (n[:, 1] < -0.3)
         rgb[slit] = _pal("grime") * 0.55
         a, b = _boundary_segments(ob, lambda i, j: max(i.z, j.z) < 1.93)
-        _apply_trim(rgb, emit, _seg_dist(p, a, b))
+        _apply_trim(rgb, emit, reg, _seg_dist(p, a, b))
     elif name == "SM_Collar":
         rgb = _grimy(p, n, _pal("coat"), 0.7)
         z, w, d, yo, ch, gap = P["collar_rings"][2]  # C: the folded edge
         pts, cx, cy = open_ring(0.0, yo, w, d, ch, gap)
         ring_c = np.array([(cx + x, cy + y, z) for x, y in pts])
-        _apply_trim(rgb, emit, _seg_dist(p, ring_c[:-1], ring_c[1:]))
+        _apply_trim(rgb, emit, reg, _seg_dist(p, ring_c[:-1], ring_c[1:]))
     elif name == "SM_Sleeves":
         elbow = np.array(P["elbow"])
         near = np.clip(1 - np.linalg.norm(np.c_[ax, p[:, 1:]] - elbow, axis=1) / 0.18, 0, 1)
@@ -994,7 +1016,7 @@ def paint_part(ob, p, n, face):
         cuff = _face_tag(ob, lambda pg: zs(pg) == {round(cz0, 3), round(cz1, 3)})[face]  # sides
         d = np.minimum(np.abs(p[:, 2] - cz1), np.abs(p[:, 2] - cz0))
         d[~cuff] = 1.0
-        _apply_trim(rgb, emit, d)
+        _apply_trim(rgb, emit, reg, d)
     elif name in ("SM_Shirt", "SM_Neck"):
         rgb = _shade(_mix(_pal("shirt"), _pal("shirt") * 0.7, _fbm(p, 6.0, 4) * 0.6), n)
         if name == "SM_Shirt":
@@ -1020,6 +1042,7 @@ def paint_part(ob, p, n, face):
         scuff = (_fbm(p, 30.0, 8) > 0.68) * 0.25
         rgb = _shade(_mix(_pal("boot"), _pal("boot") * 1.35, scuff), n, 0.25)
         rgb[sole] = _pal("sole")
+        reg[sole] = 0
     elif name in ("SM_Trousers", "SM_Legs"):
         rgb = _shade(_mix(_pal("pants"), _pal("pants") * 0.75, _fbm(p, 7.0, 9) * 0.6), n)
         if name == "SM_Trousers":
@@ -1028,8 +1051,10 @@ def paint_part(ob, p, n, face):
             sf = min(s[3] - s[2] / 2 for s in P["shirt_sections"] if abs(s[0] - bz) < 0.01)
             belt = p[:, 2] > 1.05
             rgb[belt] = _shade(np.tile(_pal("belt"), (belt.sum(), 1)), n[belt])
+            reg[belt] = _region("belt")
             buckle = belt & (p[:, 1] < sf - 0.037) & (ax < kw / 2 + 1e-3)
             rgb[buckle] = _pal("buckle")
+            reg[buckle] = 0
             inner = buckle & (ax < kw / 2 - 0.018) & (np.abs(p[:, 2] - bz) < kh / 2 - 0.018)
             rgb[inner] = _pal("dark_metal")
     elif name == "SM_Head":
@@ -1046,6 +1071,7 @@ def paint_part(ob, p, n, face):
             led = front & (np.abs(q[:, 0] - cx_) < 0.011) & (np.abs(q[:, 2] + 0.177) < 0.006)
             rgb[led] = _pal(name_)
             emit[led] = _pal(name_)
+            reg[led] = 0
     elif name == "SM_Pack":
         pc, ps = np.array(P["pack_center"]), P["pack_size"]
         (a0, a1, ar) = P["antenna"]
@@ -1064,9 +1090,10 @@ def paint_part(ob, p, n, face):
         led = back & (np.abs(lx - 0.15) < 0.012) & (np.abs(lz + 0.11) < 0.012)
         rgb[led] = _pal("led_red")
         emit[led] = _pal("led_red")
+        reg[led] = 0
     else:
         rgb = np.tile(_pal("metal"), (N, 1))
-    return np.clip(rgb, 0, 1), emit
+    return np.clip(rgb, 0, 1), emit, reg
 
 
 def _dilate(img, filled, steps=6):
@@ -1084,9 +1111,58 @@ def _dilate(img, filled, steps=6):
     return img
 
 
-def _save_image(name, arr, path):
+def _dilate_ids(ids, filled, steps=6):
+    """Like _dilate for the region map: copy a neighbour's ID (never average two IDs)."""
+    for _ in range(steps):
+        grow = np.zeros(filled.shape, bool)
+        out = ids.copy()
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            sh_f = np.roll(np.roll(filled, dy, 0), dx, 1)
+            sh_i = np.roll(np.roll(ids, dy, 0), dx, 1)
+            take = (~filled) & sh_f & ~grow
+            out[take] = sh_i[take]
+            grow |= take
+        ids, filled = out, filled | grow
+    return ids
+
+
+def write_palette_tres(path):
+    """Reference palette as a Godot CharacterPalette resource: region names, their
+    reference colours (sRGB, as painted) and the material -> region overrides."""
+    names, cols = [], []
+    for name, key in P["regions"]:
+        names.append(name)
+        cols.append(_pal(key) if key else np.ones(3))
+    flat = ", ".join(f"{c[0]:.4f}, {c[1]:.4f}, {c[2]:.4f}, 1" for c in cols)
+    quoted = ", ".join(f'"{n}"' for n in names)
+    mats = ",\n".join(f'"{m}": "{r}"' for m, r in P["material_regions"].items())
+    lines = [
+        '[gd_resource type="Resource" script_class="CharacterPalette" load_steps=2 format=3]',
+        "",
+        '[ext_resource type="Script" path="res://scripts/visual/character_palette.gd" id="1_pal"]',
+        "",
+        "[resource]",
+        'script = ExtResource("1_pal")',
+        f"region_names = PackedStringArray({quoted})",
+        f"reference = PackedColorArray({flat})",
+        f"colors = PackedColorArray({flat})",
+        "material_regions = {",
+        mats,
+        "}",
+        "",
+    ]
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+
+
+def _save_image(name, arr, path, data=False):
     h, w = arr.shape[:2]
     img = bpy.data.images.get(name) or bpy.data.images.new(name, w, h, alpha=False)
+    if data:  # region IDs: written byte-for-byte, no colour transform
+        try:
+            img.colorspace_settings.name = "Non-Color"
+        except TypeError:
+            pass
     if tuple(img.size) != (w, h):
         img.scale(w, h)
     rgba = np.concatenate([arr, np.ones((h, w, 1))], axis=2).astype(np.float32)
@@ -1167,22 +1243,27 @@ def texture(col):
     albedo = np.zeros((size * size, 3))
     emit = np.zeros((size * size, 3))
     filled = np.zeros(size * size, bool)
+    regions = np.zeros(size * size, np.int32)
     area3d = area_uv = 0.0
     for ob in objs:
         smp = _samples(ob, size)
         if smp is None:
             continue
         pix, pos, nrm, face = smp
-        rgb, em = paint_part(ob, pos, nrm, face)
-        albedo[pix], emit[pix], filled[pix] = rgb, em, True
+        rgb, em, reg = paint_part(ob, pos, nrm, face)
+        albedo[pix], emit[pix], regions[pix], filled[pix] = rgb, em, reg, True
         area3d += sum(pg.area for pg in ob.data.polygons)
         area_uv += len(np.unique(pix))
     sq = (size, size)
     albedo = _dilate(albedo.reshape(*sq, 3), filled.reshape(sq))
     emit = _dilate(emit.reshape(*sq, 3), filled.reshape(sq))
+    regions = _dilate_ids(regions.reshape(sq), filled.reshape(sq))
     folder = os.path.join(os.path.dirname(bpy.data.filepath) or ".", P["tex_dir"])
     a_img = _save_image("T_SignalMystic_Albedo", albedo, os.path.join(folder, "T_SignalMystic_Albedo.png"))
     e_img = _save_image("T_SignalMystic_Emit", emit, os.path.join(folder, "T_SignalMystic_Emit.png"))
+    _save_image("T_SignalMystic_Regions", np.repeat(regions[..., None] / 255.0, 3, axis=2),
+                os.path.join(folder, "T_SignalMystic_Regions.png"), data=True)
+    write_palette_tres(os.path.join(folder, "signal_mystic_palette.tres"))
     scr = paint_screen()
     s_img = _save_image("T_SignalMystic_Screen", scr, os.path.join(folder, "T_SignalMystic_Screen.png"))
     body = _textured_material("M_SignalMystic", a_img, e_img, P["emit_strength"])
