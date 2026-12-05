@@ -94,8 +94,12 @@ good review render.
   use standard bone names. Pose-test with arms up, a step and a head turn, render each pose,
   and report where the mesh stretches. Paint weights by body part (cloth follows the limb
   under it).
-- **Export for Godot**: GLB with modifiers and transforms applied, scale 1, one node per part,
-  names kept. Re-import it into an empty scene and print the height, triangle count, bone
-  count and animation list.
+- **Export for Godot**: run `assets/export_glb.py` from the repo root (it exports the
+  `Model` collection with modifiers applied and names kept, re-imports it into an empty
+  scene and fails if the height, triangles, object names or nearest-neighbour filtering
+  changed):
+  `blender -b assets/<name>/<name>.blend --python assets/export_glb.py -- --out client/assets/characters/<name>/<name>.glb`
+  Check in the `.blend`, the build script, its textures and the GLB together. Once rigged,
+  also check the bone count and the animation list after re-import.
 - **Review renders** (optional): an Eevee turntable, 360° over 240 frames at 30 fps, with the
   camera fixed. Approve Eevee previews before any Cycles render.
