@@ -11,6 +11,10 @@ run/main_scene="res://scenes/BattleArena.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+Nakama="*res://addons/com.heroiclabs.nakama/Nakama.gd"
+
 [display]
 
 window/size/viewport_width=1280
