@@ -76,7 +76,7 @@ def run(alpha=0.6, out_name="compare.png"):
         except TypeError:
             pass
         shading.light = "STUDIO"
-        shading.color_type = "MATERIAL"
+        shading.color_type = "TEXTURE"
         shading.show_object_outline = True
         r.film_transparent = True
         r.resolution_percentage = 100
