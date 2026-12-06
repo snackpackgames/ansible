@@ -105,9 +105,10 @@ void fragment() {
 	col = mix(col, glow_color * 0.55, halo * 0.6);
 	col = mix(col, glow_color, face);
 
-	float row = cell.y + floor(TIME * scan_speed);
+	float t = mod(TIME, 1000.0);
+	float row = cell.y + floor(t * scan_speed);
 	col *= mod(row, 2.0) < 1.0 ? 0.82 : 1.0;
-	float band = fract(TIME * roll_speed);
+	float band = fract(t * roll_speed);
 	col *= 1.0 + roll_strength * (1.0 - smoothstep(0.0, 0.12, abs(p.y - band)));
 
 	vec3 lin = to_linear(clamp(col, 0.0, 1.0));
