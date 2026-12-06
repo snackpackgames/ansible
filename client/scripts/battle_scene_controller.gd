@@ -57,6 +57,10 @@ func _ready() -> void:
 	_playtest.configure_from_cmdline()
 	add_child(_playtest)
 
+	var audio_unlock := WebAudioUnlock.new()
+	audio_unlock.name = "WebAudioUnlock"
+	add_child(audio_unlock)
+
 	_cam_rig.camera_mode_changed.connect(_hud.set_camera_label)
 	_net.connection_mode_changed.connect(_hud.set_network_label)
 	_net.boot_gate_triggered.connect(_on_boot_gate_triggered)

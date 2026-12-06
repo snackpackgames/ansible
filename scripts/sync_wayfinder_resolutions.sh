@@ -28,7 +28,7 @@ sync_ticket 3 "[Research] Godot 4 Compatibility renderer WebGL2 export & nakama-
   "$ROOT_DIR/documentation/wayfinder/resolutions/0003-godot4-webgl2-nakama-websocket-auth.md"
 
 sync_ticket 4 "[Grilling] Authoritative vs. optimistic client-server boundaries for offline-tolerant mobile play" \
-  "$ROOT_DIR/documentation/wayfinder/resolutions/0004-authoritative-vs-optimistic-client-server-boundaries.md"
+  "$ROOT_DIR/documentation/wayfinder/resolutions/0004-authoritative-vs-optimistic-boundaries.md"
 
 sync_ticket 7 "[Grilling] Combat turn order model, action economy, and squad size" \
   "$ROOT_DIR/documentation/wayfinder/resolutions/0007-combat-turn-order-action-economy-squad-size.md"
@@ -46,7 +46,7 @@ text = open(p).read()
 marker = "<!-- the index — one line per closed ticket: enough to judge relevance, then zoom the link for the detail the ticket holds -->"
 entries = [
     "- [[Research] Godot 4 Compatibility renderer WebGL2 export & nakama-godot WebSocket auth on browser and mobile](https://github.com/snackpackgames/ansible/issues/3) — Confirmed `gl_compatibility` + single-threaded Web export (`thread_support=false`, WebAudio `Sample` mode w/ pre-baked FX & gesture unlock), dual VRAM `.pck` duplication guardrails (vertex-color/WebP + Brotli), Compatibility lighting/shader limits, pure-GDScript `heroiclabs/nakama-godot` with stateless HTTPS `client.rpc_async` for turn RPCs + `NakamaSocket` (`wss://`) for push events, UUID device auth (never `OS.get_unique_id()`), email/social linking for Safari 7-day ITP eviction, and 2-token `NakamaSession.new(token, refresh_token)` restore + resume backoff (`documentation/wayfinder/resolutions/0003-godot4-webgl2-nakama-websocket-auth.md`).",
-    "- [[Grilling] Authoritative vs. optimistic client-server boundaries for offline-tolerant mobile play](https://github.com/snackpackgames/ansible/issues/4) — Checkpoint-synced Battles via unified `ansible_battle_commit` (0 ms local play from server-issued `battle_seed` + local Action Log crash save + full Rust `sim-core` replay at battle end); forfeit on matching-`sim_version` mismatch, safe `version_mismatch` checkpoint reset on patch rollouts, server-wins Nakama conditional writes on cross-device conflicts; all non-battle mutations strictly server-authoritative with read-only offline browsing; sandboxed non-syncing Offline Demo mode for unauthenticated launch (`documentation/wayfinder/resolutions/0004-authoritative-vs-optimistic-client-server-boundaries.md`).",
+    "- [[Grilling] Authoritative vs. optimistic client-server boundaries for offline-tolerant mobile play](https://github.com/snackpackgames/ansible/issues/4) — Locked subway-tolerant online-authoritative architecture via stateless HTTPS RPCs to Nakama + Rust Sim Core: strict `PermissionWrite: 0` for all progression/RNG/economy/Shared Squads, `PermissionRead: 0` + redacted `client_view` stripping `seed`/`rng_state`/fog-of-war, atomic `request_id` + `expected_seq` idempotency on state records, single-RPC enemy-turn auto-advance, authoritative server version wins across devices, explicit production Connection Required boot gate, 3-tier preview/input-lock/no-RNG-prediction UI, bounded `user://` cache (≤1 pending mutation), GDScript `BattleEngine` demoted to dev/CI/playtest stub, indefinite server checkpoints (no auto-forfeit), and immutable Shared Squad run snapshot at departure.",
 ]
 changed = False
 for entry in entries:

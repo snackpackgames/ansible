@@ -178,6 +178,15 @@ if [[ "$RUN_GODOT" -eq 1 ]]; then
       echo "ERROR: GUT reported 0 passing tests." >&2
       exit 1
     fi
+
+    echo "==> Running headless Web export smoke check..."
+    mkdir -p client/export/web
+    "$GODOT_BIN" --headless --path client --export-release "Web" export/web/index.html
+    test -s client/export/web/index.html
+    test -s client/export/web/index.js
+    test -s client/export/web/index.wasm
+    test -s client/export/web/index.pck
+    echo "Headless Web export check passed!"
   fi
 fi
 
