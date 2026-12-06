@@ -59,13 +59,31 @@ func _ready() -> void:
 
 	_cam_rig.camera_mode_changed.connect(_hud.set_camera_label)
 	_net.connection_mode_changed.connect(_hud.set_network_label)
+	_net.boot_gate_triggered.connect(_on_boot_gate_triggered)
 	_hud.skill_selected.connect(_on_skill_selected)
 	_hud.target_selected.connect(_on_target_selected)
 	_hud.confirm_action_pressed.connect(_on_confirm_action)
 	_hud.recolor_squad_pressed.connect(_cycle_squad_palette)
 	_hud.restart_battle_pressed.connect(_start_new_battle)
+	_hud.retry_connection_pressed.connect(_on_retry_connection_pressed)
 
-	_start_new_battle()
+	if not _net.is_boot_gate_active():
+		_start_new_battle()
+	else:
+		_on_boot_gate_triggered(true)
+
+
+func _on_boot_gate_triggered(active: bool) -> void:
+	_hud.set_boot_gate_visible(active, _net.get_boot_gate_reason())
+	if active:
+		_busy = true
+		_input_unlocked = false
+
+
+func _on_retry_connection_pressed() -> void:
+	var ok: bool = await _net.retry_connection()
+	if ok:
+		_start_new_battle()
 
 
 func _process(_delta: float) -> void:
@@ -127,7 +145,9 @@ func _start_new_battle() -> void:
 			child.queue_free()
 	_actors.clear()
 
-	_net.start_battle("frontier_skirmish", 2026)
+	var started_state: Dictionary = await _net.start_battle("frontier_skirmish", 2026)
+	if started_state.is_empty():
+		return
 	var engine := _net.get_engine()
 
 	for c in engine.state["combatants"]:
@@ -321,7 +341,7 @@ func _execute_turn_action(action: Dictionary) -> void:
 	_input_unlocked = false
 	var engine := _net.get_engine()
 	var acting_id := engine.get_active_combatant_id()
-	var result := _net.submit_action(action)
+	var result: Dictionary = await _net.submit_action(action)
 	if not bool(result.get("ok", false)):
 		_hud.set_dispatch("INVALID ACTION: " + String(result.get("error", "")))
 		_busy = false
