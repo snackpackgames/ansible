@@ -56,6 +56,10 @@ docker compose up --build
 3. Use `run_project` on `client/`, inspect visible Neon Western HUD Controls via UI discovery, click skills/targets or trigger live GDScript, and capture screenshots or run `scripts/record_playtest.sh` to produce reviewable MP4/GIF footage.
 4. Keep `.mcp/` ignored in git (auto-cleaned by `godot-mcp-runtime`).
 
+## 3D Modeling (Blender)
+
+- When creating or modifying 3D models, rigs, animations, or Blender scripts under `assets/`, read [assets/AGENTS.md](assets/AGENTS.md) first. It is the canonical source of truth for coordinate conventions, PS1 triangle budgets, the script-driven modeling loop, generator cleanup, rigging/clip rules, and Godot GLB export checks.
+
 ## Worktree Policy
 
 - Use sibling worktrees (`../ansible-<suffix>`) only. Never create nested worktrees inside the repository root (Godot recursively scans subdirectories).

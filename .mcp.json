@@ -2,9 +2,21 @@
   "mcpServers": {
     "godot-runtime": {
       "command": "npx",
-      "args": ["-y", "godot-mcp-runtime"],
+      "args": [
+        "-y",
+        "godot-mcp-runtime"
+      ],
       "env": {
         "GODOT_MCP_DISABLE_ELICITATION": "true"
+      }
+    },
+    "blender": {
+      "command": "uvx",
+      "args": [
+        "blender-mcp"
+      ],
+      "env": {
+        "DISABLE_TELEMETRY": "true"
       }
     }
   }

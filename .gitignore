@@ -27,3 +27,6 @@ Thumbs.db
 .idea/
 *.swp
 .env
+
+# Blender automatic backups
+*.blend1

@@ -187,3 +187,14 @@ jobs:
           name: playtest-captures
           path: playtest-captures/
           retention-days: 14
+
+  triage-rules-tests:
+    name: PR Triage Rules Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Python PR triage rule and judge tests
+        run: python3 -m unittest discover -s scripts/tests -v
+      - name: Validate shell syntax of agent-merge.sh
+        run: bash -n scripts/agent-merge.sh
+

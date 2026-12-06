@@ -1,0 +1,50 @@
+name: Agent Merge
+
+# Deterministically squash-merges eligible `merge:low-risk` PRs into `master`
+# via GitHub's native Pull Request Merge API (honoring master branch protection).
+# Runs no LLM and never checks out or executes untrusted PR code.
+# Policy: docs/agents/pr-triage.md
+
+on:
+  workflow_run:
+    workflows: ["PR Triage"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Force shadow mode for this manual run (log only, do not merge)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: agent-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  checks: read
+  actions: read
+  statuses: read
+
+jobs:
+  merge:
+    # A failed or cancelled triage run may have left verdicts half-written: merge nothing.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Checks out master only (never PR code) to read scripts/ and client/project.godot.
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Evaluate and merge eligible low-risk PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_ACTOR: ${{ vars.TRIAGE_ACTOR || 'github-actions[bot]' }}
+          AGENT_MERGE_ENABLED: ${{ inputs.dry_run && 'false' || vars.AGENT_MERGE_ENABLED }}
+          AGENT_MERGE_MAX: ${{ vars.AGENT_MERGE_MAX || '5' }}
+        run: bash scripts/agent-merge.sh --run

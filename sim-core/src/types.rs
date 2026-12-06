@@ -1,4 +1,51 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+fn serialize_u64_as_string<S>(val: &u64, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    serializer.serialize_str(&val.to_string())
+}
+
+pub fn deserialize_u64_from_string_or_int<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct U64Visitor;
+    impl<'de> serde::de::Visitor<'de> for U64Visitor {
+        type Value = u64;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a 64-bit integer or string representation of a number")
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(v)
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            if v >= 0 {
+                Ok(v as u64)
+            } else {
+                Err(E::custom(format!("negative number: {v}")))
+            }
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            v.parse::<u64>().map_err(E::custom)
+        }
+    }
+    deserializer.deserialize_any(U64Visitor)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -173,12 +220,22 @@ pub enum BattleEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BattleState {
+    pub schema_version: u32,
     pub battle_id: String,
+    #[serde(
+        serialize_with = "serialize_u64_as_string",
+        deserialize_with = "deserialize_u64_from_string_or_int"
+    )]
     pub seed: u64,
+    #[serde(
+        serialize_with = "serialize_u64_as_string",
+        deserialize_with = "deserialize_u64_from_string_or_int"
+    )]
     pub rng_state: u64,
+    pub seq: u64,
     pub round: u32,
     pub turn_order: Vec<String>,
-    pub current_turn_idx: usize,
+    pub current_turn_idx: u32,
     pub outcome: BattleOutcome,
     pub combatants: Vec<Combatant>,
 }
