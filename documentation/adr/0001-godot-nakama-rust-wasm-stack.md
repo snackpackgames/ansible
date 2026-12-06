@@ -22,7 +22,7 @@ Heroic Labs' Nakama natively supports **Go, TypeScript (Goja ES5), and Lua** ser
   - Single authoritative Rust simulation core with deterministic RNG and fast `cargo test` feedback.
   - Zero CGo headaches when building Nakama Go plugins inside Docker (`wazero` is pure Go).
   - Full Nakama social/auth/WebSocket ecosystem out of the box.
-  - Clean offline/local fallback in the Godot client for rapid iteration and browser demos.
+  - Clean opt-in local dev/CI/demo sandbox in the Godot client for rapid iteration and automated playtest capture.
 - **Tradeoffs:**
   - Data crosses the Go ↔ WASM boundary as UTF-8 JSON (negligible overhead for turn-based RPCs; can upgrade to binary/protobuf later if needed).
-  - Client prototype mirrors the battle engine in GDScript for offline play; authoritative mode routes actions through Nakama RPCs backed by `sim_core.wasm`.
+  - **Refined by [#4](../wayfinder/resolutions/0004-authoritative-vs-optimistic-boundaries.md) (2026-11-30):** Production Web/Mobile builds are strictly subway-tolerant online-authoritative via Nakama RPCs backed by `sim_core.wasm` (with an explicit Connection Required boot gate); the local GDScript `BattleEngine` is demoted strictly to an opt-in dev/CI/playtest fixture harness with no permanent GDScript↔Rust gameplay parity obligation.
