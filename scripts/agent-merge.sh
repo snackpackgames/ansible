@@ -16,7 +16,7 @@
 #   GH_TOKEN            GitHub token with contents/pull-requests/issues write + checks/statuses read
 #   GITHUB_REPOSITORY   Default: snackpackgames/ansible
 #   PR_TRIAGE_BASE_BRANCH Default: master
-#   TRIAGE_ACTOR        Required creator login of `pr-triage` commit status (e.g. github-actions[bot])
+#   TRIAGE_ACTOR        Required creator login of `pr-triage` commit status (e.g. snackpack-triage[bot])
 #   AGENT_MERGE_ENABLED Must be "true" to actually merge; anything else runs in shadow mode
 #   AGENT_MERGE_MAX     Maximum PRs to merge per run (default: 5)
 set -euo pipefail
