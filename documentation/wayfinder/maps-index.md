@@ -15,7 +15,7 @@ All major feature areas of Ansible are charted as Wayfinder Maps on GitHub Issue
 
 > **Handoff `ready-for-agent` issues:** [#47](https://github.com/snackpackgames/ansible/issues/47), [#48](https://github.com/snackpackgames/ansible/issues/48), [#49](https://github.com/snackpackgames/ansible/issues/49), [#50](https://github.com/snackpackgames/ansible/issues/50), [#51](https://github.com/snackpackgames/ansible/issues/51), [#53](https://github.com/snackpackgames/ansible/issues/53).
 
-## [Map: Turn-Based Squad Combat System (PS1-Era Cinematic Line-Up)](https://github.com/snackpackgames/ansible/issues/6) (`#6`)
+## [Map: Turn-Based Squad Combat System (PS1-Era Cinematic Line-Up)](https://github.com/snackpackgames/ansible/issues/6) (`#6`) — **Handed Off** ([Plan 0002](../plans/0002-turn-based-squad-combat-system.md))
 
 | Ticket | Type | Frontier / Dependencies |
 | :--- | :--- | :--- |
@@ -23,10 +23,12 @@ All major feature areas of Ansible are charted as Wayfinder Maps on GitHub Issue
 | [[Grilling] Drifter battle classes, skill kits, and status/trigger taxonomy](https://github.com/snackpackgames/ansible/issues/8) (`#8`) | `wayfinder:grilling` | **Resolved** ([0008 resolution](resolutions/0008-drifter-battle-classes-skills-statuses-triggers.md)) |
 | [[Prototype] PS1-era Final Fantasy cinematic battle camera choreography](https://github.com/snackpackgames/ansible/issues/9) (`#9`) | `wayfinder:prototype` | **Resolved** (`prototype/battle-camera-choreography`) |
 | [[Grilling] Enemy factions, AI intent policies, retreat, and battle reward rules](https://github.com/snackpackgames/ansible/issues/10) (`#10`) | `wayfinder:grilling` | **Resolved** ([0010 resolution](resolutions/0010-enemy-factions-ai-intents-retreat-rewards.md)) |
-| [[Prototype] Staggered 2-row swarm arena staging and touch target-selection ergonomics](https://github.com/snackpackgames/ansible/issues/68) (`#68`) | `wayfinder:prototype` | **Frontier (unblocked)** |
-| [[Grilling] Boss encounters, multi-phase enemies, and combat Situation modifiers](https://github.com/snackpackgames/ansible/issues/69) (`#69`) | `wayfinder:grilling` | **Frontier (unblocked)** |
-| [[Grilling] Battle consumables (Item menu), ammo/reload rules, and Drifter synergy combos](https://github.com/snackpackgames/ansible/issues/70) (`#70`) | `wayfinder:grilling` | **Frontier (unblocked)** |
-| [[Grilling] Combat playback pacing, speed-up toggles (1x/2x/skip), and mobile session flow](https://github.com/snackpackgames/ansible/issues/71) (`#71`) | `wayfinder:grilling` | **Frontier (unblocked)** |
+| [[Prototype] Staggered 2-row swarm arena staging and touch target-selection ergonomics](https://github.com/snackpackgames/ansible/issues/68) (`#68`) | `wayfinder:prototype` | **Resolved** (`prototype/swarm-arena-staging`) |
+| [[Grilling] Boss encounters, multi-phase enemies, and combat Situation modifiers](https://github.com/snackpackgames/ansible/issues/69) (`#69`) | `wayfinder:grilling` | **Resolved** ([0069 resolution](resolutions/0069-boss-encounters-multi-phase-combat-situations.md)) |
+| [[Grilling] Battle consumables (Item menu), ammo/reload rules, and Drifter synergy combos](https://github.com/snackpackgames/ansible/issues/70) (`#70`) | `wayfinder:grilling` | **Resolved** ([0070 resolution](resolutions/0070-battle-consumables-ammo-crossfire-combos.md)) |
+| [[Grilling] Combat playback pacing, speed-up toggles (1x/2x/skip), and mobile session flow](https://github.com/snackpackgames/ansible/issues/71) (`#71`) | `wayfinder:grilling` | **Resolved** ([0071 resolution](resolutions/0071-combat-playback-pacing-speed-auto-mobile-flow.md)) |
+
+> **Handoff `ready-for-agent` issues:** [#89](https://github.com/snackpackgames/ansible/issues/89), [#92](https://github.com/snackpackgames/ansible/issues/92), [#93](https://github.com/snackpackgames/ansible/issues/93), [#94](https://github.com/snackpackgames/ansible/issues/94), [#95](https://github.com/snackpackgames/ansible/issues/95), [#96](https://github.com/snackpackgames/ansible/issues/96), [#97](https://github.com/snackpackgames/ansible/issues/97), [#98](https://github.com/snackpackgames/ansible/issues/98).
 
 ## [Map: Drifters, Roster & Low-Poly 3D Recolorable Character Pipeline](https://github.com/snackpackgames/ansible/issues/11) (`#11`)
 
