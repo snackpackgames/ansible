@@ -2,7 +2,9 @@ name: PR Triage
 
 # Classifies open PRs into `merge:low-risk` or `merge:high-risk`, posts the
 # `pr-triage` commit status on exact low-risk head SHAs, and never merges or
-# executes untrusted PR code. Policy: docs/agents/pr-triage.md
+# executes untrusted PR code. Runs as the snackpack-triage GitHub App, so the
+# `pr-triage` status is created by snackpack-triage[bot] (agent-merge's
+# TRIAGE_ACTOR). Policy: docs/agents/pr-triage.md
 
 on:
   workflow_run:
@@ -28,13 +30,10 @@ concurrency:
   group: pr-triage
   cancel-in-progress: false
 
+# The built-in token only checks out master. Everything else uses the App token
+# minted below, whose access comes from the App's permissions.
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
-  statuses: write
-  checks: read
-  actions: read
 
 jobs:
   triage:
@@ -49,9 +48,16 @@ jobs:
           ref: master
           fetch-depth: 1
 
+      - name: Mint snackpack-triage token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.TRIAGE_APP_ID }}
+          private-key: ${{ secrets.TRIAGE_APP_PRIVATE_KEY }}
+
       - name: Run deterministic hard rules (H1-H12)
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           mkdir -p logs
@@ -63,7 +69,7 @@ jobs:
 
       - name: Run zero-tool Gemini judgment (J1-J5) and apply verdicts
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || 'gemini-3.8-flash' }}
           DRY_RUN: ${{ inputs.dry_run }}

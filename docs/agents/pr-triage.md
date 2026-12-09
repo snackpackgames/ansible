@@ -8,7 +8,7 @@ Changes to this file or any file under `scripts/`, `.github/`, or `.agent-factor
 
 1. **Deterministic hard rules first (`scripts/pr_triage_rules.py`, \$0)**: Evaluates rules `H1–H12` in fixed order against GitHub REST API facts and `client/project.godot` on `master`. Any match (`H1–H12` or `E0`) immediately produces `merge:high-risk` with **zero LLM calls**.
 2. **Zero-tool structured Gemini judgment second (`scripts/pr_triage_judge.py`)**: Runs **only** on PRs returning `PASS` whose `head_sha` has not yet been triaged. Calls Gemini (`gemini-3.8-flash` by default, structured JSON output, **zero tools**—cannot run shell commands or call GitHub) to evaluate `J1–J5` and prompt-injection attempts. The model can **only escalate `PASS` → `merge:high-risk`**, never downgrade a hard-rule failure. Any API or parse error fails closed to `merge:high-risk` (`E0`).
-3. **Deterministic native auto-merge (`scripts/agent-merge.sh`)**: Runs after `pr-triage` succeeds (or via `workflow_dispatch`). Uses **no LLM** and never checks out or executes PR code. Re-runs `scripts/pr_triage_rules.py`, verifies the `pr-triage` commit status (`success`) on the exact current `head_sha` authored by `TRIAGE_ACTOR` (`github-actions[bot]`), verifies no file overlap with `master`, and merges via GitHub's native Pull Request Merge API (`squash`) pinned to `head_sha`, honoring `master`'s branch protection (`strict: true`, requiring `Rust & WASM`, `Go Bridge`, and `Godot Headless Tests`).
+3. **Deterministic native auto-merge (`scripts/agent-merge.sh`)**: Runs after `pr-triage` succeeds (or via `workflow_dispatch`). Uses **no LLM** and never checks out or executes PR code. Re-runs `scripts/pr_triage_rules.py`, verifies the `pr-triage` commit status (`success`) on the exact current `head_sha` authored by `TRIAGE_ACTOR` (`snackpack-triage[bot]`), verifies no file overlap with `master`, and merges via GitHub's native Pull Request Merge API (`squash`) pinned to `head_sha`, honoring `master`'s branch protection (`strict: true`, requiring `Rust & WASM`, `Go Bridge`, and `Godot Headless Tests`).
 
 ## Hard Rules (`H1–H12`)
 
@@ -49,7 +49,9 @@ Implemented in [`scripts/pr_triage_rules.py`](../../scripts/pr_triage_rules.py) 
 | `GEMINI_API_KEY` | Repo secret | Gemini API key for `pr_triage_judge.py` (`J1–J5`). |
 | `AGENT_MERGE_ENABLED` | Repo variable | `"true"` to auto-merge; anything else runs `agent-merge` in shadow mode. |
 | `AGENT_MERGE_MAX` | Repo variable | Maximum PRs merged per run (default `5`). |
-| `TRIAGE_ACTOR` | Repo variable | Required commit-status creator login (`github-actions[bot]`). |
+| `TRIAGE_ACTOR` | Repo variable | Required commit-status creator login (`snackpack-triage[bot]`). |
+| `TRIAGE_APP_ID`, `TRIAGE_APP_PRIVATE_KEY` | Repo secrets | The `snackpack-triage` App (ID 5776200). `pr-triage` runs as it: it can label, comment and post statuses, but can't push. |
+| `AGENT_MERGE_APP_ID`, `AGENT_MERGE_APP_PRIVATE_KEY` | Repo secrets | The `snackpack-merge` App (ID 5776197). `agent-merge` runs as it: it can merge, but can't post `pr-triage`. |
 
 ## Local Usage (Read-Only)
 

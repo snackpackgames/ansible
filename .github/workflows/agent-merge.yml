@@ -2,7 +2,9 @@ name: Agent Merge
 
 # Deterministically squash-merges eligible `merge:low-risk` PRs into `master`
 # via GitHub's native Pull Request Merge API (honoring master branch protection).
-# Runs no LLM and never checks out or executes untrusted PR code.
+# Runs no LLM and never checks out or executes untrusted PR code. Runs as the
+# snackpack-merge GitHub App, so its merges trigger push workflows on master,
+# which merges made with the built-in Actions token don't.
 # Policy: docs/agents/pr-triage.md
 
 on:
@@ -20,13 +22,10 @@ concurrency:
   group: agent-merge
   cancel-in-progress: false
 
+# The built-in token only checks out master. Everything else uses the App token
+# minted below, whose access comes from the App's permissions.
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  checks: read
-  actions: read
-  statuses: read
+  contents: read
 
 jobs:
   merge:
@@ -41,10 +40,17 @@ jobs:
           ref: master
           fetch-depth: 1
 
+      - name: Mint snackpack-merge token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.AGENT_MERGE_APP_ID }}
+          private-key: ${{ secrets.AGENT_MERGE_APP_PRIVATE_KEY }}
+
       - name: Evaluate and merge eligible low-risk PRs
         env:
-          GH_TOKEN: ${{ github.token }}
-          TRIAGE_ACTOR: ${{ vars.TRIAGE_ACTOR || 'github-actions[bot]' }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TRIAGE_ACTOR: ${{ vars.TRIAGE_ACTOR || 'snackpack-triage[bot]' }}
           AGENT_MERGE_ENABLED: ${{ inputs.dry_run && 'false' || vars.AGENT_MERGE_ENABLED }}
           AGENT_MERGE_MAX: ${{ vars.AGENT_MERGE_MAX || '5' }}
         run: bash scripts/agent-merge.sh --run
