@@ -21,7 +21,7 @@
 Ansible delivers deterministic PlayStation-era *Final Fantasy* cinematic squad-vs-squad line-up combat across WebGL 2.0, iOS, and Android, split cleanly between authoritative Rust **Sim Core** (`sim-core/`) and Godot 4 Compatibility presentation (`client/`):
 
 1. **Dynamic CTB Timeline, Shared Cylinder AP & Depth-2 Turn Pipeline (`sim-core/`):**
-   - Integer **Action Value (AV)** timeline (`base_av = 10000 / speed`, `75%`/`100%`/`125%` recovery weights, live preview in `client_view`, deterministic `speed → Player → slot_index` tie-break).
+   - Integer **Action Value (AV)** timeline (`base_av = 10000 / hustle`, `75%`/`100%`/`125%` recovery weights, live preview in `client_view`, deterministic `hustle → Player → slot_index` tie-break).
    - Shared Squad 5-chamber **Cylinder AP** (`3/5` solo, `4/5` with a player-controlled 4th borrowed Guest **Drifter**; basic `Attack` and universal `Guard` generate `+1`, signature skills spend `1–2`, **Crossfire** spends `3`).
    - `3+1` **Drifter** **Squad** vs. `1–8` two-row enemies across 5 enemy target modes (`SingleEnemy`, `Splash`, `Row`, `AllEnemies`, `Ricochet`) and 4 ally modes (`SelfOnly`, `SingleAlly`, `AllAllies`, `SingleDownedAlly`).
    - Canonical 7-stage **Turn Pipeline** (`Upkeep → PreExecValidation → PreExecTriggers → ExecuteAction → PostExecValidation → PostExecTriggers → EndTurn`) with a bounded **Depth-2 FIFO** reactive trigger queue across 6 hooks (max `1` proc per passive per primary action) and all **11 canonical statuses** (`Burn`/`Shock` `3x` stacking; buffs/stances decrement at `StartOfNextTurn`, debuffs at `EndTurn`) plus numeric **Holo-Shield**.
