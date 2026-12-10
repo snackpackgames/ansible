@@ -34,8 +34,8 @@ All major feature areas of Ansible are charted as Wayfinder Maps on GitHub Issue
 
 | Ticket | Type | Frontier / Dependencies |
 | :--- | :--- | :--- |
-| [[Grilling] Drifter species (human & alien), base stats, traits, and vagrant arrival rules](https://github.com/snackpackgames/ansible/issues/12) (`#12`) | `wayfinder:grilling` | **Frontier (unblocked)** |
-| [[Grilling] Multi-role drifter assignment (Builder, Researcher, Defender, Battle Class)](https://github.com/snackpackgames/ansible/issues/13) (`#13`) | `wayfinder:grilling` | Blocked by [#12](https://github.com/snackpackgames/ansible/issues/12) |
+| [[Grilling] Drifter species (human & alien), base stats, traits, and vagrant arrival rules](https://github.com/snackpackgames/ansible/issues/12) (`#12`) | `wayfinder:grilling` | **Resolved** ([0012 resolution](resolutions/0012-drifter-origins-might-stats-traits-vagrant-arrival.md)) |
+| [[Grilling] Multi-role drifter assignment (Builder, Researcher, Defender, Battle Class)](https://github.com/snackpackgames/ansible/issues/13) (`#13`) | `wayfinder:grilling` | **Frontier (unblocked)** |
 | [[Prototype] Low-poly 3D character rig and palette-mask recolorable shader for WebGL2](https://github.com/snackpackgames/ansible/issues/14) (`#14`) | `wayfinder:prototype` | **Resolved** ([0014 resolution](resolutions/0014-lowpoly-character-pipeline-and-palette-shader.md)) |
 | [[Grilling] Archetype silhouettes, palette grammar & socketed futuristic-cowboy accessories](https://github.com/snackpackgames/ansible/issues/15) (`#15`) | `wayfinder:grilling` | **Frontier (unblocked)** |
 | [[Prototype] Signal Mystic humanoid rig, WebGL2 4-bone skinning, mesh-join export & battle animation clips](https://github.com/snackpackgames/ansible/issues/100) (`#100`) | `wayfinder:prototype` | **Frontier (unblocked)** |
