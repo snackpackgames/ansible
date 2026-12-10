@@ -66,10 +66,13 @@ All major feature areas of Ansible are charted as Wayfinder Maps on GitHub Issue
 | [[Grilling] Cooperation resource rewards, daily cap reset rules, and anti-abuse constraints](https://github.com/snackpackgames/ansible/issues/28) (`#28`) | `wayfinder:grilling` | Blocked by [#27](https://github.com/snackpackgames/ansible/issues/27) |
 | [[Research] Nakama Storage, Friends/Groups, and RPC design for async squad discovery and daily caps](https://github.com/snackpackgames/ansible/issues/29) (`#29`) | `wayfinder:research` | Blocked by [#28](https://github.com/snackpackgames/ansible/issues/28) |
 
-## [Map: Neon Spaghetti Western UI & Visual/Audio Design System](https://github.com/snackpackgames/ansible/issues/30) (`#30`)
+## [Map: Neon Spaghetti Western UI & Visual/Audio Design System](https://github.com/snackpackgames/ansible/issues/30) (`#30`) — **Handed Off** ([Plan 0002](../plans/0002-neon-spaghetti-western-ui-visual-audio-design-system.md))
 
 | Ticket | Type | Frontier / Dependencies |
 | :--- | :--- | :--- |
-| [[Prototype] Neon Spaghetti Western UI theme, holographic saloon/wanted panels & glow shaders](https://github.com/snackpackgames/ansible/issues/31) (`#31`) | `wayfinder:prototype` | **Frontier (unblocked)** |
-| [[Grilling] Mobile & browser responsive layout and touch ergonomics across all game screens](https://github.com/snackpackgames/ansible/issues/32) (`#32`) | `wayfinder:grilling` | Blocked by [#31](https://github.com/snackpackgames/ansible/issues/31) |
-| [[Grilling] Synth-spaghetti western audio direction, combat juice, and WebAudio constraints](https://github.com/snackpackgames/ansible/issues/33) (`#33`) | `wayfinder:grilling` | **Frontier (unblocked)** |
+| [[Prototype] Neon Spaghetti Western UI theme, holographic saloon/wanted panels & glow shaders](https://github.com/snackpackgames/ansible/issues/31) (`#31`) | `wayfinder:prototype` | **Resolved** (`prototype/neon-western-ui-kit`) |
+| [[Grilling] Mobile & browser responsive layout and touch ergonomics across all game screens](https://github.com/snackpackgames/ansible/issues/32) (`#32`) | `wayfinder:grilling` | **Resolved** ([0032 resolution](resolutions/0032-mobile-browser-responsive-layout-touch-ergonomics.md)) |
+| [[Grilling] Typography pairing, localized text resilience, and UI accessibility](https://github.com/snackpackgames/ansible/issues/79) (`#79`) | `wayfinder:grilling` | **Resolved** ([0079 resolution](resolutions/0079-typography-localization-ui-accessibility.md)) |
+| [[Grilling] Synth-spaghetti western audio direction, combat juice, and WebAudio constraints](https://github.com/snackpackgames/ansible/issues/33) (`#33`) | `wayfinder:grilling` | **Resolved** ([0033 resolution](resolutions/0033-synth-spaghetti-western-audio-combat-juice-webaudio.md)) |
+
+> **Handoff `ready-for-agent` issues:** [#83](https://github.com/snackpackgames/ansible/issues/83), [#84](https://github.com/snackpackgames/ansible/issues/84), [#85](https://github.com/snackpackgames/ansible/issues/85), [#86](https://github.com/snackpackgames/ansible/issues/86), [#87](https://github.com/snackpackgames/ansible/issues/87), [#88](https://github.com/snackpackgames/ansible/issues/88), [#90](https://github.com/snackpackgames/ansible/issues/90).
