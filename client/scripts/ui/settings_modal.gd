@@ -25,12 +25,63 @@ signal closed
 
 func _ready() -> void:
 	theme = AccessibilitySettings.ui_theme
+	_setup_audio_haptics_controls()
 	_setup_focus_navigation()
 	_populate_controls()
 	_refresh_localized_texts()
 	_connect_signals()
 	if reduced_motion_check != null and is_inside_tree():
 		reduced_motion_check.grab_focus()
+
+
+func _setup_audio_haptics_controls() -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio == null or audio_haptics_slot == null:
+		return
+	if audio_placeholder_label != null:
+		audio_placeholder_label.visible = false
+
+	for ch in [["Master Volume", "master", audio.master_volume], ["Music Volume", "music", audio.music_volume], ["SFX Volume", "sfx", audio.sfx_volume]]:
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.text = str(ch[0])
+		lbl.custom_minimum_size.x = 130.0
+		var slider := HSlider.new()
+		slider.name = "Slider_%s" % str(ch[1])
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = float(ch[2])
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var channel_key := str(ch[1])
+		slider.value_changed.connect(func(v: float) -> void:
+			audio.set_channel_volume(channel_key, v)
+		)
+		row.add_child(lbl)
+		row.add_child(slider)
+		audio_haptics_slot.add_child(row)
+
+	var mute_cb := CheckBox.new()
+	mute_cb.name = "MuteAllCheck"
+	mute_cb.text = "Mute All"
+	mute_cb.button_pressed = audio.mute_all
+	mute_cb.toggled.connect(func(v: bool) -> void: audio.set_mute_all(v))
+	audio_haptics_slot.add_child(mute_cb)
+
+	var voices_cb := CheckBox.new()
+	voices_cb.name = "BattleVoicesCheck"
+	voices_cb.text = "Battle Voices"
+	voices_cb.button_pressed = audio.battle_voices_enabled
+	voices_cb.toggled.connect(func(v: bool) -> void: audio.set_battle_voices(v))
+	audio_haptics_slot.add_child(voices_cb)
+
+	if audio.is_haptics_supported():
+		var haptics_cb := CheckBox.new()
+		haptics_cb.name = "HapticsCheck"
+		haptics_cb.text = "Haptics"
+		haptics_cb.button_pressed = audio.haptics_enabled
+		haptics_cb.toggled.connect(func(v: bool) -> void: audio.set_haptics(v))
+		audio_haptics_slot.add_child(haptics_cb)
 
 
 func _unhandled_input(event: InputEvent) -> void:
