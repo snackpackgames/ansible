@@ -266,10 +266,6 @@ func _nav_rail() -> Control:
 		r.pressed.connect(go.bind(s))
 		_btn["nav_" + s] = r
 		v.add_child(r)
-	v.add_child(InkKit.spacer())
-	if not compact:
-		var plat := InkKit.label("%s build · %s" % [be.platform, "minor" if be.age_band == "minor" else "adult"], 11, InkKit.COL_MUTED, true)
-		v.add_child(plat)
 	return p
 
 
@@ -301,7 +297,6 @@ func _saloon() -> Control:
 	counts.add_child(_big_count(be.beacons, "Beacons"))
 	counts.add_child(_big_count(be.beacons_tuned, "Tuned"))
 	lv.add_child(counts)
-	lv.add_child(InkKit.label("Earned in play: weekly objectives, Expeditions, the Signal Tower, co-op. Never sold.", 12, InkKit.COL_MUTED, true))
 	lv.add_child(InkKit.hairline())
 
 	# Pity: always visible, shape + text
@@ -313,8 +308,6 @@ func _saloon() -> Control:
 	lv.add_child(ph)
 	if be.pity >= thr:
 		lv.add_child(InkKit.tag("Next Beacon board has a 3★", InkKit.accent(), "▲"))
-	else:
-		lv.add_child(InkKit.label("At %d in a row, the next board is sure to show a 3★." % thr, 12, InkKit.COL_MUTED, true))
 
 	var use := InkKit.Btn.new("USE BEACON", true)
 	use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -334,7 +327,7 @@ func _saloon() -> Control:
 		var rows := []
 		for o in MockStoreBackend.ORIGINS:
 			var locked := not be.unlocked_origins.has(o)
-			var r := InkKit.Row.new(o, "Locked: unlock in Trading Post or story" if locked else "Whole board from this Origin", "")
+			var r := InkKit.Row.new(o, "", "")
 			r.disabled = locked
 			if locked:
 				r.add_tag(InkKit.tag("Locked", InkKit.COL_MUTED))
@@ -359,7 +352,6 @@ func _saloon() -> Control:
 			_reveal_cards()
 		)
 		lv.add_child(ad)
-		lv.add_child(InkKit.label("Optional. Free board only; never touches Beacons or pity.", 11, InkKit.COL_MUTED, true))
 	lwrap.add_child(InkKit.hairline())
 	lwrap.add_child(lfoot)
 	box.add_child(left)
@@ -370,12 +362,9 @@ func _saloon() -> Control:
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var rv := InkKit.vbox(10)
 	right.add_child(rv)
-	var title: String = {"free": "Tonight at the Saloon · free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
+	var title: String = {"free": "Free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
 	var th := InkKit.hbox(10)
 	th.add_child(InkKit.heading(title))
-	if not narrow:
-		th.add_child(InkKit.spacer())
-		th.add_child(InkKit.label("Sign any, or none. Bounty is paid in Scrap.", 12, InkKit.COL_MUTED))
 	rv.add_child(th)
 	var bsc := ScrollContainer.new()
 	bsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -388,7 +377,6 @@ func _saloon() -> Control:
 	bsc.add_child(cards)
 	for i in range(be.board.size()):
 		cards.add_child(_candidate_card(i, be.board[i]))
-	rv.add_child(InkKit.label("Unsigned candidates leave at the next board refresh.", 11, InkKit.COL_MUTED))
 	box.add_child(right)
 	return box
 
@@ -449,7 +437,7 @@ func _use_beacon(tuned: bool, origin: String, force_dry: bool = false) -> void:
 	render(false)
 	_reveal_cards()
 	if r.get("forced", false):
-		toast_text = "Pity reached: this board shows a guaranteed 3★."
+		toast_text = "Guaranteed 3★"
 		_show_toast(toast_text)
 
 
@@ -460,7 +448,6 @@ func _open_odds() -> void:
 	hh.add_child(InkKit.SheriffStar.new(20))
 	hh.add_child(InkKit.heading("Beacon odds & rules"))
 	v.add_child(hh)
-	v.add_child(InkKit.label("Every candidate is rolled on its own. These are the same numbers the server rolls with.", 13, InkKit.COL_CREAM, true))
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 22)
@@ -476,11 +463,9 @@ func _open_odds() -> void:
 		for x in r:
 			grid.add_child(InkKit.label(x, 14))
 	v.add_child(grid)
-	v.add_child(InkKit.label("Free-arrival numbers are placeholders until #12 tuning is set.", 11, InkKit.COL_MUTED, true))
 	v.add_child(InkKit.hairline())
-	v.add_child(InkKit.label("Chance of at least one 3★ on a Beacon board: 48.8%.", 13, InkKit.COL_CREAM, true))
-	v.add_child(InkKit.label("Pity: after 4 Beacon boards in a row with no 3★, the next board has one 3★ for sure. Your count: %d of 4. It never resets on a timer." % be.pity, 13, InkKit.COL_CREAM, true))
-	v.add_child(InkKit.label("Beacons are earned in play only. Nothing random is sold.", 13, InkKit.COL_CREAM, true))
+	v.add_child(InkKit.label("At least one 3★ per Beacon board: 48.8%", 13, InkKit.COL_CREAM, true))
+	v.add_child(InkKit.label("Guaranteed 3★ after 4 Beacon boards without one · yours: %d/4" % be.pity, 13, InkKit.COL_CREAM, true))
 	v.add_child(InkKit.label("%s · %s" % [MockStoreBackend.BEACON_CONFIG["version"], MockStoreBackend.BEACON_CONFIG["hash"]], 11, InkKit.COL_MUTED))
 	var bh := InkKit.hbox(10)
 	bh.add_child(InkKit.spacer())
@@ -540,14 +525,7 @@ func _store_row(id: String) -> Control:
 		price = MockStoreBackend.usd(float(q.get("usd", 0.0))) if q["state"] == "bundle" else "Owned"
 	else:
 		price = MockStoreBackend.usd(be.price_of(it))
-	var sub := ""
-	match it["kind"]:
-		"unlock": sub = "Story gate reached"
-		"origin": sub = "Or earn it in a story Expedition"
-		"bundle": sub = "You own %d of %d" % [be.quote_bundle(it).get("owned_n", 3), it["parts"].size()]
-		"prestige": sub = "Earned, not sold"
-		_: sub = "%d items" % it["contents"].size()
-	var r := InkKit.Row.new(it["name"], sub, price)
+	var r := InkKit.Row.new(it["name"], "", price)
 	if it.has("sale_usd") and not be.owned.has(id):
 		r.add_tag(InkKit.tag("Sale", InkKit.COL_CREAM))
 	if it["kind"] == "prestige":
@@ -602,7 +580,8 @@ func _item_detail(id: String) -> Control:
 	if it["kind"] == "prestige":
 		tags.add_child(InkKit.tag("Not for sale", InkKit.COL_MUTED))
 	info.add_child(tags)
-	info.add_child(InkKit.label(it["sub"], 13, InkKit.COL_MUTED, true))
+	if it["sub"] != "":
+		info.add_child(InkKit.label(it["sub"], 13, InkKit.COL_MUTED, true))
 	info.add_child(InkKit.hairline())
 	info.add_child(InkKit.heading("What you get"))
 
@@ -615,7 +594,11 @@ func _item_detail(id: String) -> Control:
 			var own := be.owned.has(part)
 			ph.add_child(InkKit.label(("✓  " if own else "•  ") + pit["name"], 14, InkKit.COL_MUTED if own else InkKit.COL_CREAM))
 			ph.add_child(InkKit.spacer())
-			ph.add_child(InkKit.label("owned · skipped" if own else MockStoreBackend.usd(be.price_of(pit)), 13, InkKit.COL_MUTED))
+			if own:
+				ph.add_child(InkKit.strike(MockStoreBackend.usd(be.price_of(pit))))
+				ph.add_child(InkKit.label("skipped", 13, InkKit.COL_MUTED))
+			else:
+				ph.add_child(InkKit.label(MockStoreBackend.usd(be.price_of(pit)), 13, InkKit.COL_CREAM))
 			info.add_child(ph)
 	else:
 		for c in it["contents"]:
@@ -636,31 +619,22 @@ func _item_detail(id: String) -> Control:
 	var reason := ""
 	if it["kind"] == "prestige":
 		can_buy = false
-		pv.add_child(InkKit.label("Earn it in play.", 16))
-		pv.add_child(InkKit.label("Prestige items are never sold.", 12, InkKit.COL_MUTED))
+		pass
 	elif be.owned.has(id) or (it["kind"] == "bundle" and q.get("state", "") == "owned"):
 		can_buy = false
-		pv.add_child(InkKit.label("Owned on every platform.", 16))
-		pv.add_child(InkKit.label("Linked to your Ansible account, not this device.", 12, InkKit.COL_MUTED))
 	else:
 		var price := be.price_of(it)
 		var ph := InkKit.hbox(10)
 		ph.add_child(InkKit.label(MockStoreBackend.usd(price), 22 if compact else 26))
+		# Struck reference price: sale "was" price, or the missing parts bought one by one.
 		if it.has("sale_usd"):
-			var was := InkKit.label("was %s" % MockStoreBackend.usd(it["usd"]), 13, InkKit.COL_MUTED)
-			was.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			ph.add_child(was)
+			ph.add_child(InkKit.strike(MockStoreBackend.usd(it["usd"]), 15))
+		elif it["kind"] == "bundle":
+			ph.add_child(InkKit.strike(MockStoreBackend.usd(q["missing_total"]), 15))
 		pv.add_child(ph)
-		if it["kind"] == "bundle":
-			var expl := "Separately: %s. You own %d of %d." if compact else "Missing parts bought one by one: %s. You own %d of %d, so you pay less."
-			pv.add_child(InkKit.label(expl % [MockStoreBackend.usd(q["missing_total"]), q["owned_n"], it["parts"].size()], 12, InkKit.COL_MUTED, true))
-		elif it["kind"] == "origin":
-			pv.add_child(InkKit.label("Or earn it free: story Expedition \"The Indemnitor's Debt\".", 12, InkKit.COL_MUTED, true))
-		else:
-			pv.add_child(InkKit.label("One-time purchase. No currency, no subscription.", 12, InkKit.COL_MUTED, true))
 		if be.would_block(id) == "limit":
 			can_buy = false
-			reason = "Over your monthly limit (%s). Change it in Spending." % MockStoreBackend.usd(be.effective_limit())
+			reason = "limit"
 	if it["kind"] != "prestige":
 		var bv := InkKit.vbox(4)
 		var buy := InkKit.Btn.new("BUY" if can_buy else ("OWNED" if reason == "" else "LIMIT REACHED"), true, 200)
@@ -669,12 +643,6 @@ func _item_detail(id: String) -> Control:
 		_btn["buy"] = buy
 		bv.add_child(buy)
 		pr.add_child(bv)
-	if reason != "":
-		foot.add_child(InkKit.label(reason, 13, InkKit.COL_WARN, true))
-	var lim := be.effective_limit()
-	if not compact:  # Compact: the top bar already shows this month's spend
-		foot.add_child(InkKit.label("This month: %s%s · charged by %s" % [MockStoreBackend.usd(be.spend_this_month()),
-		(" of %s" % MockStoreBackend.usd(lim)) if lim >= 0.0 else "", be.store_name()], 12, InkKit.COL_MUTED, true))
 	return p
 
 
@@ -736,7 +704,6 @@ func _try_on(it: Dictionary) -> Control:
 	tog.add_child(b1)
 	tog.add_child(b2)
 	v.add_child(tog)
-	v.add_child(InkKit.label("Live preview on Vega · palette + sockets", 11, InkKit.COL_MUTED))
 	return v
 
 
@@ -794,7 +761,6 @@ func _open_parental_gate(id: String) -> void:
 		"Steam": "Steam Family asks your parent to approve.",
 	}[be.platform]
 	v.add_child(InkKit.label(how, 15, InkKit.COL_CREAM, true))
-	v.add_child(InkKit.label("Monthly limit for this account: %s (a parent can change it)." % MockStoreBackend.usd(be.effective_limit()), 13, InkKit.COL_MUTED, true))
 	(p.get_meta("foot") as Control).add_child(_sheet_buttons("ASK A PARENT", func() -> void:
 		be.parental_ok_session = true
 		_start_purchase(id)
@@ -817,15 +783,14 @@ func _open_confirm(id: String, r: Dictionary) -> void:
 		var names := []
 		for m in q["missing"]:
 			names.append(be.item(m)["name"])
-		v.add_child(InkKit.label("You get: " + ", ".join(names) + ". Parts you own are skipped.", 13, InkKit.COL_CREAM, true))
+		v.add_child(InkKit.label("You get: " + ", ".join(names), 13, InkKit.COL_CREAM, true))
 	else:
-		v.add_child(InkKit.label("You get: " + ", ".join(it["contents"]) + ".", 13, InkKit.COL_CREAM, true))
+		v.add_child(InkKit.label("You get: " + ", ".join(it["contents"]), 13, InkKit.COL_CREAM, true))
 	v.add_child(InkKit.hairline())
-	v.add_child(InkKit.label("Charged by %s. Their payment sheet opens next." % be.store_name(), 15, InkKit.COL_CREAM, true))
+	v.add_child(InkKit.label("Charged by %s" % be.store_name(), 15, InkKit.COL_CREAM, true))
 	var after := be.spend_this_month() + float(r["usd"])
 	var lim := be.effective_limit()
-	v.add_child(InkKit.label("This month after this: %s%s" % [MockStoreBackend.usd(after), (" of %s limit" % MockStoreBackend.usd(lim)) if lim >= 0.0 else ""], 13, InkKit.COL_MUTED, true))
-	v.add_child(InkKit.label("Refunds go through %s and remove only this item." % be.store_name().split(" (")[0], 12, InkKit.COL_MUTED, true))
+	v.add_child(InkKit.label("This month after: %s%s" % [MockStoreBackend.usd(after), (" of %s" % MockStoreBackend.usd(lim)) if lim >= 0.0 else ""], 13, InkKit.COL_MUTED, true))
 	var status := InkKit.label("", 13, InkKit.accent())
 	status.name = "Status"
 	v.add_child(status)
@@ -902,7 +867,7 @@ func _show_store_sheet(id: String) -> void:
 		be.complete_purchase(id)
 		layer.queue_free()
 		close_modal()
-		toast_text = "%s is yours on every platform." % it["name"]
+		toast_text = "%s purchased" % it["name"]
 		render(false)
 	)
 
@@ -1033,7 +998,6 @@ func _season() -> Control:
 	hh.add_child(InkKit.spacer())
 	hh.add_child(InkKit.label("Week %d of %d · Tier %d of %d" % [s["week"], s["weeks"], s["tier"], s["tiers"]], 14, InkKit.COL_MUTED))
 	v.add_child(hh)
-	v.add_child(InkKit.label("On pace: 3–4 short sessions a week finishes around week 6. Fall behind and you earn double XP until you catch up. Daily Bounties bank for 7 days.", 13, InkKit.COL_MUTED, true))
 	v.add_child(InkKit.hairline())
 	var cols: BoxContainer = InkKit.vbox(10) if compact and get_viewport_rect().size.x < 760 else InkKit.hbox(18)
 	v.add_child(cols)
@@ -1045,29 +1009,25 @@ func _season() -> Control:
 		tv.add_child(th)
 		for r in s[track]:
 			var reached: bool = int(r["tier"]) <= int(s["tier"])
-			var sub := ""
-			if track == "free":
-				sub = "Reached · claimed" if reached else "Free for everyone"
-			else:
-				sub = ("Reached · unlocks with the track · " if reached else "") + "Comes back: " + r["back"]
+			var sub := "" if track == "free" else "Returns " + String(r["back"]).replace("Frontier Archive · ", "")
 			var row := InkKit.Row.new("Tier %d · %s" % [r["tier"], r["item"]], sub, "✓" if reached and track == "free" else "")
+			row.custom_minimum_size.y = 52
 			row.focus_mode = Control.FOCUS_NONE
 			tv.add_child(row)
 		if track == "paid":
 			var bh := InkKit.hbox(10)
-			bh.add_child(InkKit.label("%s · one-time for this season" % MockStoreBackend.usd(s["paid_usd"]), 15))
+			bh.add_child(InkKit.label(MockStoreBackend.usd(s["paid_usd"]), 15))
 			bh.add_child(InkKit.spacer())
 			var buy := InkKit.Btn.new("BUY TRACK", true, 160)
 			_btn["season_buy"] = buy
 			bh.add_child(buy)
 			tv.add_child(bh)
-			tv.add_child(InkKit.label("Unlocks rewards you already reached. No end-date pressure: every item returns in a Frontier Archive season.", 12, InkKit.COL_MUTED, true))
 		cols.add_child(tv)
 	if be.age_band == "adult" and be.platform != "Steam":
 		v.add_child(InkKit.hairline())
 		var ah := InkKit.hbox(10)
-		ah.add_child(InkKit.label("Bonus Scrap for an optional ad. Never season XP.", 13, InkKit.COL_MUTED, true))
-		var ad := InkKit.Btn.new("WATCH AD  (%d/3 today)" % be.store_ads_today, false, 220)
+		ah.add_child(InkKit.spacer())
+		var ad := InkKit.Btn.new("AD · +SCRAP  (%d/3 today)" % be.store_ads_today, false, 220)
 		ah.add_child(ad)
 		v.add_child(ah)
 	return p
@@ -1090,7 +1050,6 @@ func _spending() -> Control:
 	asc.add_child(av)
 	av.add_child(InkKit.heading("This month (December, UTC)"))
 	av.add_child(InkKit.label(MockStoreBackend.usd(be.spend_this_month()), 28 if compact else 34))
-	av.add_child(InkKit.label("All platforms, from your account's receipts.", 12, InkKit.COL_MUTED))
 	av.add_child(InkKit.hairline())
 	for r in be.ledger:
 		var row := InkKit.Row.new(r["item"], "%s · %s" % [r["date"], r["store"]], MockStoreBackend.usd(r["usd"]))
@@ -1113,8 +1072,7 @@ func _spending() -> Control:
 	var lim := be.effective_limit()
 	bv.add_child(InkKit.label("No limit" if lim < 0.0 else MockStoreBackend.usd(lim), 24))
 	if be.age_band == "minor":
-		bv.add_child(InkKit.label("Set by a parent. Default for players under 18: $20.", 12, InkKit.COL_MUTED, true))
-	bv.add_child(InkKit.label("Checked by the server before any store sheet opens, on every platform.", 12, InkKit.COL_MUTED, true))
+		bv.add_child(InkKit.label("Set by a parent", 12, InkKit.COL_MUTED))
 	var opts := [10.0, 20.0, 50.0, 100.0, -1.0]
 	for o in opts:
 		var r := InkKit.Row.new("No limit" if o < 0.0 else MockStoreBackend.usd(o), "", "")
@@ -1128,7 +1086,6 @@ func _spending() -> Control:
 		bv.add_child(r)
 	if be.pending_limit_usd > -2.0:
 		bv.add_child(InkKit.tag("Raise to %s starts %s" % ["no limit" if be.pending_limit_usd < 0.0 else MockStoreBackend.usd(be.pending_limit_usd), be.pending_limit_at], InkKit.COL_CREAM, "◷"))
-	bv.add_child(InkKit.label("Lowering takes effect now. Raising waits 24 hours.", 12, InkKit.COL_MUTED, true))
 	h.add_child(b)
 	if narrow:
 		var outer := ScrollContainer.new()
@@ -1148,7 +1105,7 @@ func _render_proto() -> void:
 		c.queue_free()
 	var vp := get_viewport_rect().size
 	var tag := Label.new()
-	tag.text = "PROTOTYPE #115 · F2 controls · %dx%d %s" % [vp.x, vp.y, "Compact" if compact else "Wide"]
+	tag.text = "PROTOTYPE #115 · F2 controls · %s · %s · %dx%d %s" % [be.platform, be.age_band, vp.x, vp.y, "Compact" if compact else "Wide"]
 	tag.add_theme_font_size_override("font_size", 10)
 	tag.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6, 0.6))
 	_proto.add_child(tag)

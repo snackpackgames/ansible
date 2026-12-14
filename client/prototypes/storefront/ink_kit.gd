@@ -18,7 +18,6 @@ const COL_MUTED := Color("#A39E99")
 const COL_DIM := Color(0.40, 0.39, 0.40, 0.85)
 const COL_BRASS := Color(0.76, 0.66, 0.50, 0.72)
 const COL_HAIRLINE := Color(0.86, 0.84, 0.80, 0.20)
-const COL_WARN := Color(1.0, 0.48, 0.18, 1.0)
 
 # 4 curated semantic accent presets (#79). Only the "active" accent is used here.
 const ACCENT_PRESETS := [
@@ -68,6 +67,21 @@ static func label(txt: String, size: int = 14, col: Color = COL_CREAM, wrap: boo
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
+
+
+## Struck-through price ("was" price, owned bundle part). RichTextLabel for [s].
+static func strike(txt: String, size: int = 13, col: Color = COL_MUTED) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.autowrap_mode = TextServer.AUTOWRAP_OFF
+	r.scroll_active = false
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_font_size_override("normal_font_size", fs(size))
+	r.add_theme_color_override("default_color", col)
+	r.text = "[s]%s[/s]" % txt
+	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return r
 
 
 static func heading(txt: String) -> Label:
