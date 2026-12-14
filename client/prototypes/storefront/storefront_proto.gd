@@ -40,6 +40,7 @@ var _btn: Dictionary = {}  # named controls for the demo driver
 var _try_on_actor: Node3D
 var _try_on_pivot: Node3D
 var _resize_pending: bool = false
+var _demo: StorefrontDemo  # held so the driver's coroutine is not freed mid-await
 
 
 func _ready() -> void:
@@ -74,13 +75,15 @@ func _ready() -> void:
 	render(true)
 	var args := OS.get_cmdline_user_args()
 	if args.has("--storefront-demo"):
-		StorefrontDemo.new().run(self, args.has("--auto-quit"))
+		_demo = StorefrontDemo.new()
+		_demo.run(self, args.has("--auto-quit"))
 	elif args.has("--storefront-shots"):
 		var dir := "user://shots"
 		for a in args:
 			if a.begins_with("--shot-dir="):
 				dir = a.substr(11)
-		StorefrontDemo.new().shots(self, dir)
+		_demo = StorefrontDemo.new()
+		_demo.shots(self, dir)
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
@@ -910,7 +913,7 @@ func _present_modal(p: Control, bottom_sheet: bool) -> void:
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal_layer.add_child(layer)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
+	dim.color = Color(0, 0, 0, 0.35)  # 0.55 erased the ink panel silhouette (finding)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
 	layer.add_child(p)
@@ -934,7 +937,10 @@ func _present_modal(p: Control, bottom_sheet: bool) -> void:
 		p.offset_top = -max_h * 0.5
 		p.offset_bottom = max_h * 0.5
 	_modal = layer
-	# Shrink to content height (cap at max_h)
+	# Shrink to content height (cap at max_h). Wait two frames: autowrapped labels only
+	# report their real height once the panel has given them a width.
+	p.modulate.a = 0.0
+	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_instance_valid(p):
 		return

@@ -52,6 +52,7 @@ godot --path client --resolution 932x430 res://prototypes/storefront/StorefrontP
 - **C2 carries a store without change.** Matte torn-edge ink panels, cream text and a single accent read as calm, not salesy. The ethical intent shows in the look itself. No new shader, colour or motion was needed for the store chrome.
 - **Accent use needs one ruling.** Besides focus, selection and primary CTAs, the prototype puts the accent on the **3★ grade tag** and the **filled pity pips**, by analogy with #31's accent on loaded Cylinder AP rounds. Recommendation: allow the accent for "earned progress / top grade" markers, always paired with text, and keep it off prices and sale tags. Prices and `SALE` stay cream on purpose.
 - **One new token.** `LIMIT REACHED` reason text uses warn orange (`#FF7A2E`, borrowed from #31's `BURN` tag). It always comes with text. Add it to #86's palette or swap it for cream + `▲`.
+- **Modal dim vs. ink panels.** A 55% black dim layer behind a modal makes the matte ink panel nearly invisible (dark on dark, with only the top hairline showing). 35% keeps the torn silhouette readable. #86/#88 should set the modal dim value with this in mind, or give modals a slightly lighter ink.
 - **The platform payment sheet is not ours.** It is drawn as a neutral grey placeholder. The visual break from Starlight Ink is expected and actually helps: it signals that real money is now handled by the store.
 
 ### Touch & layout (feeds #84 / #88)
