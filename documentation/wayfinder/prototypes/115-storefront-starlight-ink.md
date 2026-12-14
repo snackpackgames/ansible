@@ -79,4 +79,5 @@ godot --path client --resolution 932x430 res://prototypes/storefront/StorefrontP
 ## Evidence
 
 - Screenshot matrix: 12 states × `1280x720`, `932x430`, `640x360`, including the odds modal, beacon board, tuned picker, bundle detail, confirm sheet, season, spending, limit reached, minor parental gate, and high-contrast + gold accent at 130% text.
-- Footage: `scripts/record_playtest.sh` storefront run (MP4 / GIF / keyframes), about 90s. Captures are git-ignored (`playtest-captures/`) and attached to #115 instead.
+- Footage: `scripts/record_playtest.sh` storefront run (MP4 / GIF / keyframes), 85s at 20fps, scripted by `storefront_demo.gd`. Captures are git-ignored (`playtest-captures/storefront-115/`), so attach them to #115 by hand.
+- `bash scripts/test.sh --godot-only`: 21/21 GUT tests pass. The runner still exits with "script load/parse error" because the GUT addon's `gut_loader.gd:35` fails its static init under Godot 4.7.2. The same failure happens on `master`, so this prototype didn't cause it.
