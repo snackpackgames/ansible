@@ -6,10 +6,12 @@ Run headless from the repo root:
       [--copy assets/mystic/textures/T_SignalMystic_Regions.png ...]
   (one command; wrapped here for reading)
 
-The export applies modifiers (Mirror, Solidify), keeps object names, embeds the textures
-and keeps their nearest-neighbour sampling. The GLB is then re-imported into an empty
-scene and checked: height, triangle count, objects, materials and texture filtering.
-Exits non-zero if the export or any check fails, so it can gate CI or a pre-PR step.
+For static characters, applies modifiers (Mirror, Solidify); for rigged characters (an
+Armature inside the collection), exports the Armature + skinned meshes with zero-weight
+helper/socket bones preserved (export_def_bones=False) and all NLA animation clips.
+Re-imports the GLB into an empty scene and checks height, triangle count, object names,
+nearest-neighbour texture filtering, and (when rigged) bone count, socket bones, and
+every animation clip by playing it back. Exits non-zero if any check fails.
 --copy puts extra files the game needs beside the GLB (the palette region map and the
 reference palette resource), keeping their names.
 """
@@ -19,6 +21,7 @@ import shutil
 import sys
 
 import bpy
+from mathutils import Vector
 
 
 def parse():
@@ -31,11 +34,21 @@ def parse():
 
 
 def stats():
-    """Height, triangles, objects and materials of every mesh in the current scene."""
+    """Height, triangles, mesh objects, materials, armatures, bones, and actions in scene."""
+    armatures = [ob for ob in bpy.context.scene.objects if ob.type == "ARMATURE"]
+    # Measure geometry at rest pose (glTF import activates clip 0 by default)
+    saved_pose_pos = {arm: arm.data.pose_position for arm in armatures}
+    for arm in armatures:
+        arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     zs, tris, objs, mats = [], 0, [], set()
     for ob in bpy.context.scene.objects:
         if ob.type != "MESH":
+            continue
+        # Blender's glTF importer creates synthetic custom bone-shape meshes (e.g. Icosphere)
+        # inside the 'glTF_not_exported' collection; exclude those from mesh verification.
+        if any(c.name == "glTF_not_exported" for c in ob.users_collection):
             continue
         ev = ob.evaluated_get(dg)
         me = ev.to_mesh()
@@ -45,8 +58,19 @@ def stats():
         mats.update(m.name for m in me.materials if m)
         ev.to_mesh_clear()
         objs.append(ob.name)
-    return {"height": max(zs) - min(zs) if zs else 0.0, "tris": tris,
-            "objects": sorted(objs), "materials": sorted(mats)}
+    for arm, pp in saved_pose_pos.items():
+        arm.data.pose_position = pp
+    bpy.context.view_layer.update()
+    bones = sorted(b.name for arm in armatures for b in arm.data.bones)
+    return {
+        "height": max(zs) - min(zs) if zs else 0.0,
+        "tris": tris,
+        "objects": sorted(objs),
+        "materials": sorted(mats),
+        "armatures": armatures,
+        "bones": bones,
+        "actions": sorted(a.name for a in bpy.data.actions),
+    }
 
 
 def texture_filters():
@@ -56,6 +80,42 @@ def texture_filters():
                    for n in m.node_tree.nodes if n.type == "TEX_IMAGE"})
 
 
+def _verify_clips_playable(arm_ob, expected_clips):
+    """Play every imported animation clip on arm_ob across start/mid/end frames and check motion."""
+    scene = bpy.context.scene
+    if arm_ob.animation_data is None:
+        arm_ob.animation_data_create()
+    # Mute any NLA tracks on imported armature so each action plays in isolation
+    for tr in arm_ob.animation_data.nla_tracks:
+        tr.mute = True
+    by_name = {a.name: a for a in bpy.data.actions}
+    missing = []
+    static_clips = []
+    for cname in expected_clips:
+        act = by_name.get(cname)
+        if act is None:
+            missing.append(cname)
+            continue
+        arm_ob.animation_data.action = act
+        f0, f1 = act.frame_range
+        f_mid = 0.5 * (f0 + f1)
+        samples = []
+        for fr in (int(round(f0)), int(round(f_mid)), int(round(f1))):
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+            samples.append([pb.matrix.translation.copy() for pb in arm_ob.pose.bones])
+        max_move = 0.0
+        for s_a in samples:
+            for s_b in samples:
+                for pa, pb in zip(s_a, s_b):
+                    d = (pa - pb).length
+                    if d > max_move:
+                        max_move = d
+        if max_move < 1e-4:
+            static_clips.append(cname)
+    return missing, static_clips
+
+
 def main():
     args = parse()
     out = os.path.abspath(args.out)
@@ -63,23 +123,56 @@ def main():
     if col is None:
         sys.exit(f"export_glb: no collection named {args.collection!r}")
 
-    # select exactly the collection's meshes
+    # Select meshes and armatures in the target collection
     for ob in bpy.context.view_layer.objects:
         ob.select_set(False)
     parts = [ob for ob in col.all_objects if ob.type == "MESH"]
-    for ob in parts:
+    armatures = [ob for ob in col.all_objects if ob.type == "ARMATURE"]
+    if not parts:
+        sys.exit(f"export_glb: no meshes in collection {args.collection!r}")
+    for ob in parts + armatures:
         ob.hide_set(False)
         ob.select_set(True)
-    bpy.context.view_layer.objects.active = parts[0]
-    names = sorted(o.name for o in parts)  # objects die when the empty scene loads
+    bpy.context.view_layer.objects.active = armatures[0] if armatures else parts[0]
+
+    names = sorted(o.name for o in parts)
     before = stats_for(parts)
+    expected_bones = sorted(b.name for arm in armatures for b in arm.data.bones)
+    expected_clips = []
+    # Unmute NLA tracks on armatures so glTF exports every named NLA clip cleanly
+    for arm in armatures:
+        if arm.animation_data:
+            arm.animation_data.action = None
+            for tr in arm.animation_data.nla_tracks:
+                tr.mute = False
+                for st in tr.strips:
+                    if st.name not in expected_clips:
+                        expected_clips.append(st.name)
+    expected_clips.sort()
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=True,
-                              export_apply=True, export_yup=True,
-                              export_materials="EXPORT", export_image_format="AUTO")
+    export_kw = dict(
+        filepath=out,
+        export_format="GLB",
+        use_selection=True,
+        export_apply=(not armatures),
+        export_yup=True,
+        export_materials="EXPORT",
+        export_image_format="AUTO",
+    )
+    if armatures:
+        export_kw.update(
+            export_skins=True,
+            export_def_bones=False,
+            export_rest_position_armature=True,
+            export_animations=bool(expected_clips),
+            export_animation_mode="NLA_TRACKS",
+            export_nla_strips=True,
+            export_anim_slide_to_zero=True,
+        )
+    bpy.ops.export_scene.gltf(**export_kw)
 
-    # verify: re-import into an empty scene and compare
+    # Verify: re-import into an empty scene and compare
     bpy.ops.wm.read_homefile(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=out)
     after = stats()
@@ -91,6 +184,10 @@ def main():
           f"tris {after['tris']} (blend {before['tris']}) | objects {len(after['objects'])}")
     print(f"  materials {after['materials']}")
     print(f"  textures {filters}")
+    if expected_bones:
+        print(f"  bones {len(after['bones'])} (blend {len(expected_bones)})")
+    if expected_clips:
+        print(f"  clips {len(after['actions'])}/{len(expected_clips)}: {after['actions']}")
 
     problems = []
     if abs(after["height"] - before["height"]) > 0.005:
@@ -98,9 +195,24 @@ def main():
     if after["tris"] != before["tris"]:
         problems.append("triangle count changed")
     if after["objects"] != names:
-        problems.append("object names changed")
+        problems.append(f"object names changed: {after['objects']} vs {names}")
     if any(interp != "Closest" for _, interp in filters):
         problems.append("a texture lost nearest-neighbour filtering")
+    if expected_bones:
+        if len(after["bones"]) != len(expected_bones):
+            problems.append(f"bone count changed ({len(after['bones'])} vs {len(expected_bones)})")
+        missing_bones = set(expected_bones) - set(after["bones"])
+        if missing_bones:
+            problems.append(f"missing bones: {sorted(missing_bones)}")
+    if expected_clips:
+        if not after["armatures"]:
+            problems.append("no armature imported for animation playback")
+        else:
+            missing_c, static_c = _verify_clips_playable(after["armatures"][0], expected_clips)
+            if missing_c:
+                problems.append(f"missing clips: {missing_c}")
+            if static_c:
+                problems.append(f"clips showed zero motion on playback: {static_c}")
     if problems:
         sys.exit("export_glb: FAILED: " + "; ".join(problems))
     for src in args.copy:
