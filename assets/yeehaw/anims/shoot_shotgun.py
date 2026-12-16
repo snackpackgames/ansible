@@ -12,6 +12,8 @@ Heavy Vanguard two-handed coach-gun / pump-shotgun stance (weapon attaches to So
 import os
 import sys
 
+from mathutils import Vector
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anim_common as ac
 
@@ -34,13 +36,16 @@ def _key_dicts():
         "l_lo": 56.0,
         "l_hand": (0.0, 12.0, 0.0),
         "l_grip": 0.75,
+        "l_ik": 0.0,
+        "forend_y": -0.365,
         "r_sh": (0.0, 5.0, -6.0),
         "r_up": (-22.0, 6.0, -12.0),
         "r_lo": 54.0,
         "r_hand": (0.0, -8.0, 0.0),
         "r_grip": 0.88,
     }
-    # Two-handed heavy shotgun aim: torso angled -32 deg right so left shoulder leads & right pockets stock
+    # Two-handed heavy shotgun aim: torso angled right so left shoulder leads & right pockets stock;
+    # right arm levels the barrel dead straight along -Y, left hand IK-locks onto ribbed pump forend!
     aim = {
         "hip_off": (-0.015, -0.030, -0.064),
         "hips": (6.0, 2.0, -14.0),
@@ -49,58 +54,59 @@ def _key_dicts():
         "u_chest": (3.0, 0.0, -6.0),
         "neck": (-4.0, 0.0, 8.0),
         "head": (-8.0, 0.0, 26.0),     # eyes sighted straight down -Y barrel!
-        # Left support arm reaches forward & INWARD (-Z swings -Y toward -X!) directly under forend
-        "l_sh": (0.0, -4.0, -14.0),
-        "l_up": (-58.0, 14.0, -32.0),
+        # Left support shoulder rotated slightly forward for comfortable reach to locked-forward forend
+        "l_sh": (0.0, -4.0, -18.0),
+        "l_up": (-58.0, 14.0, -32.0),  # FK fallback for smooth guard->aim blend
         "l_lo": 34.0,
-        "l_hand": (6.0, 40.0, -14.0),  # palm cradled upward under shotgun forend
-        "l_grip": 0.80,
-        # Right trigger/stock hand tucked near right chest/ribcage aligned on same barrel line
+        "l_hand": (6.0, 30.0, -10.0),  # palm cradled upward under shotgun forend
+        "l_grip": 0.85,
+        "l_ik": 1.0,
+        "forend_y": -0.365,            # exact locked-forward center of WP_CoachShotgun_Forend
+        # Right trigger/stock hand tucked near right chest/shoulder with barrel upright & dead level along -Y
         "r_sh": (0.0, 6.0, 8.0),
-        "r_up": (-18.0, 14.0, 24.0),
-        "r_lo": 82.0,
-        "r_hand": (-6.0, -10.0, 0.0),
+        "r_up": (-34.0, 6.0, 6.0),
+        "r_lo": 88.0,
+        "r_hand": (2.0, 36.0, 0.0),
         "r_grip": 0.95,
     }
     aim_hold = dict(aim)
     aim_hold["hip_off"] = (-0.015, -0.036, -0.068)
 
-    # Heavy shotgun blast recoil: torso jolts back, BOTH hands kick up ~18 deg in tight barrel lockstep!
+    # Heavy shotgun blast recoil: torso jolts back, stock stays pocketed at chest, muzzle kicks ~25 deg up!
     recoil = {
         "hip_off": (-0.025, 0.032, -0.086),
-        "hips": (2.0, 3.0, -18.0),
-        "spine": (-3.0, 1.0, -8.0),
-        "chest": (-5.0, 1.0, -10.0),
-        "u_chest": (-5.0, 0.0, -8.0),
+        "hips": (2.0, 3.0, -16.0),
+        "spine": (-2.0, 1.0, -8.0),
+        "chest": (-4.0, 1.0, -9.0),
+        "u_chest": (-4.0, 0.0, -7.0),
         "neck": (3.0, 0.0, 10.0),
-        "head": (-2.0, 0.0, 32.0),
-        # Left forend hand kicks up & back along barrel axis (stays aligned with right hand!)
-        "l_sh": (0.0, -8.0, -12.0),
-        "l_up": (-72.0, 14.0, -30.0),
+        "head": (-2.0, 0.0, 30.0),
+        "l_sh": (0.0, -6.0, -16.0),
+        "l_up": (-66.0, 14.0, -30.0),
         "l_lo": 42.0,
-        "l_hand": (16.0, 40.0, -14.0),
-        "l_grip": 0.92,
-        # Right stock hand drives back into shoulder & tilts muzzle up in sync
-        "r_sh": (0.0, 12.0, 4.0),
-        "r_up": (-30.0, 16.0, 22.0),
-        "r_lo": 92.0,
-        "r_hand": (12.0, -10.0, 0.0),
+        "l_hand": (12.0, 30.0, -10.0),
+        "l_grip": 0.95,
+        "l_ik": 1.0,
+        "forend_y": -0.365,
+        # Right stock hand stays pocketed at right chest while wrist/forearm kick muzzle ~25 deg upward
+        "r_sh": (0.0, 8.0, 5.0),
+        "r_up": (-32.0, 8.0, 5.0),
+        "r_lo": 86.0,
+        "r_hand": (16.0, 36.0, 0.0),
         "r_grip": 1.0,
     }
-    # Left-hand pump rack BACK (pulls forend sharply back along barrel toward chest)
+    # Left-hand pump rack BACK (slides WP_CoachShotgun_Forend full 8.0 cm back to -0.285 m stop!)
     pump_back = dict(aim)
     pump_back["hip_off"] = (-0.018, -0.022, -0.062)
-    pump_back["l_up"] = (-38.0, 16.0, -38.0)
-    pump_back["l_lo"] = 66.0           # elbow bends tighter to rack forend back!
-    pump_back["l_grip"] = 0.92
-    pump_back["r_up"] = (-20.0, 14.0, 24.0)
-    pump_back["r_lo"] = 84.0
+    pump_back["l_grip"] = 0.95
+    pump_back["forend_y"] = -0.260
+    pump_back["r_up"] = (-36.0, 6.0, 6.0)
+    pump_back["r_lo"] = 90.0
 
-    # Left-hand pump rack FORWARD (snaps forend forward ready to fire again)
+    # Left-hand pump rack FORWARD (snaps WP_CoachShotgun_Forend forward back to battery -0.365 m!)
     pump_fwd = dict(aim)
     pump_fwd["hip_off"] = (-0.014, -0.034, -0.066)
-    pump_fwd["l_up"] = (-62.0, 14.0, -30.0)
-    pump_fwd["l_lo"] = 28.0
+    pump_fwd["forend_y"] = -0.365
     return guard, aim, aim_hold, recoil, pump_back, pump_fwd
 
 
@@ -136,17 +142,28 @@ def build_shoot_shotgun(render_video=True):
         ac.set_world_rot(arm_ob, "Neck", d["neck"])
         ac.set_world_rot(arm_ob, "Head", d["head"])
 
-        ac.set_world_rot(arm_ob, "LeftShoulder", d["l_sh"])
-        ac.set_world_rot(arm_ob, "LeftUpperArm", d["l_up"])
-        ac.set_local_rot(arm_ob, "LeftLowerArm", (d["l_lo"], 0.0, 0.0))
-        ac.set_local_rot(arm_ob, "LeftHand", d["l_hand"])
-        ac.pose_hand_grip(arm_ob, "Left", amount=d["l_grip"])
-
+        # Pose right (trigger/stock) arm FIRST so we know exact world-space shotgun barrel & forend!
         ac.set_world_rot(arm_ob, "RightShoulder", d["r_sh"])
         ac.set_world_rot(arm_ob, "RightUpperArm", d["r_up"])
         ac.set_local_rot(arm_ob, "RightLowerArm", (d["r_lo"], 0.0, 0.0))
         ac.set_local_rot(arm_ob, "RightHand", d["r_hand"])
         ac.pose_hand_grip(arm_ob, "Right", amount=d["r_grip"], trigger_index=True)
+
+        # Pose left (support/pump) arm: FK baseline + analytical 2-bone IK to shotgun forend!
+        ac.set_world_rot(arm_ob, "LeftShoulder", d["l_sh"])
+        ac.set_world_rot(arm_ob, "LeftUpperArm", d["l_up"])
+        ac.set_local_rot(arm_ob, "LeftLowerArm", (d["l_lo"], 0.0, 0.0))
+        ac.set_local_rot(arm_ob, "LeftHand", d["l_hand"])
+        if d["l_ik"] > 1e-4:
+            wp_w = ac.socket_weapon_matrix(arm_ob, "Socket_RightHand")
+            forend_w = wp_w @ Vector((0.0, d["forend_y"], 0.044))
+            ac.solve_arm_ik(
+                arm_ob, "Left", forend_w,
+                pole_dir=(0.70, 0.35, -0.62),
+                hand_local_euler_deg=d["l_hand"],
+                blend=d["l_ik"],
+            )
+        ac.pose_hand_grip(arm_ob, "Left", amount=d["l_grip"])
 
         ac.solve_leg_ik(arm_ob, "Left", l_ankle, foot_yaw_deg=12.0, pole_yaw_deg=12.0)
         ac.solve_leg_ik(arm_ob, "Right", r_ankle, foot_yaw_deg=-18.0, pole_yaw_deg=-18.0)
@@ -173,5 +190,5 @@ def build_shoot_shotgun(render_video=True):
     return passed, metrics
 
 
-if __name__ == "__main__" or "__file__" in dir():
+if __name__ == "__main__":
     build_shoot_shotgun()

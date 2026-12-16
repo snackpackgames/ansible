@@ -62,10 +62,15 @@ def stats():
         arm.data.pose_position = pp
     bpy.context.view_layer.update()
     bones = sorted(b.name for arm in armatures for b in arm.data.bones)
+    empties = sorted(
+        ob.name for ob in bpy.context.scene.objects
+        if ob.type == "EMPTY" and not any(c.name == "glTF_not_exported" for c in ob.users_collection)
+    )
     return {
         "height": max(zs) - min(zs) if zs else 0.0,
         "tris": tris,
         "objects": sorted(objs),
+        "empties": empties,
         "materials": sorted(mats),
         "armatures": armatures,
         "bones": bones,
@@ -123,20 +128,22 @@ def main():
     if col is None:
         sys.exit(f"export_glb: no collection named {args.collection!r}")
 
-    # Select meshes and armatures in the target collection
+    # Select meshes, armatures, and helper empties (e.g. Muzzle) in the target collection
     for ob in bpy.context.view_layer.objects:
         ob.select_set(False)
     parts = [ob for ob in col.all_objects if ob.type == "MESH"]
     armatures = [ob for ob in col.all_objects if ob.type == "ARMATURE"]
+    empties = [ob for ob in col.all_objects if ob.type == "EMPTY"]
     if not parts:
         sys.exit(f"export_glb: no meshes in collection {args.collection!r}")
-    for ob in parts + armatures:
+    for ob in parts + armatures + empties:
         ob.hide_set(False)
         ob.select_set(True)
     bpy.context.view_layer.objects.active = armatures[0] if armatures else parts[0]
 
     names = sorted(o.name for o in parts)
-    before = stats_for(parts)
+    expected_empties = sorted(o.name for o in empties)
+    before = stats_for(parts, armatures)
     expected_bones = sorted(b.name for arm in armatures for b in arm.data.bones)
     expected_clips = []
     # Unmute NLA tracks on armatures so glTF exports every named NLA clip cleanly
@@ -184,6 +191,8 @@ def main():
           f"tris {after['tris']} (blend {before['tris']}) | objects {len(after['objects'])}")
     print(f"  materials {after['materials']}")
     print(f"  textures {filters}")
+    if expected_empties:
+        print(f"  empties {after['empties']} (blend {expected_empties})")
     if expected_bones:
         print(f"  bones {len(after['bones'])} (blend {len(expected_bones)})")
     if expected_clips:
@@ -196,6 +205,10 @@ def main():
         problems.append("triangle count changed")
     if after["objects"] != names:
         problems.append(f"object names changed: {after['objects']} vs {names}")
+    if expected_empties:
+        missing_e = set(expected_empties) - set(after["empties"])
+        if missing_e:
+            problems.append(f"missing empties: {sorted(missing_e)}")
     if any(interp != "Closest" for _, interp in filters):
         problems.append("a texture lost nearest-neighbour filtering")
     if expected_bones:
@@ -222,8 +235,12 @@ def main():
     print("export_glb: ok")
 
 
-def stats_for(parts):
-    """stats() restricted to the parts being exported (modifiers applied, as exported)."""
+def stats_for(parts, armatures=()):
+    """stats() restricted to the parts being exported (modifiers applied, at rest pose if rigged)."""
+    saved_pose_pos = {arm: arm.data.pose_position for arm in armatures}
+    for arm in armatures:
+        arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     zs, tris = [], 0
     for ob in parts:
@@ -233,6 +250,9 @@ def stats_for(parts):
         tris += len(me.loop_triangles)
         zs += [(ob.matrix_world @ v.co).z for v in me.vertices]
         ev.to_mesh_clear()
+    for arm, pp in saved_pose_pos.items():
+        arm.data.pose_position = pp
+    bpy.context.view_layer.update()
     return {"height": max(zs) - min(zs), "tris": tris}
 
 

@@ -53,18 +53,18 @@ def _key_dicts():
         "l_lo": 36.0,
         "l_hand": (10.0, 0.0, -8.0),
         "l_grip": 0.35,
-        # Right shooting arm extended straight forward (-Y), compensating +32 deg torso twist
+        # Right shooting arm extended straight forward (-Y), compensating torso twist for dead-level aim
         "r_sh": (0.0, 4.0, 8.0),
-        "r_up": (-86.0, 4.0, -34.0),
-        "r_lo": 8.0,
-        "r_hand": (-6.0, 0.0, 0.0),   # straight wrist along barrel axis
+        "r_up": (-92.0, 2.0, -40.0),
+        "r_lo": 6.0,
+        "r_hand": (1.0, 0.0, 0.0),    # straight wrist along barrel axis
         "r_grip": 0.92,
     }
     aim_lock = dict(aim)
     aim_lock["hip_off"] = (0.015, 0.014, -0.049)
-    aim_lock["r_up"] = (-87.5, 4.0, -34.0)
+    aim_lock["r_up"] = (-92.5, 2.0, -40.0)
 
-    # Crisp 3-frame revolver recoil: ~25 deg upward muzzle kick + wrist snap + torso jolt
+    # Crisp 3-frame revolver recoil: ~30 deg upward muzzle kick + wrist snap + torso jolt
     recoil = {
         "hip_off": (0.012, 0.032, -0.056),
         "hips": (1.0, -2.0, 7.0),
@@ -78,18 +78,18 @@ def _key_dicts():
         "l_lo": 42.0,
         "l_hand": (12.0, 0.0, -8.0),
         "l_grip": 0.45,
-        "r_sh": (0.0, 10.0, 4.0),
-        "r_up": (-98.0, 5.0, -30.0),   # crisp ~12 deg arm rise + 18 deg elbow/wrist = ~28 deg muzzle flip!
-        "r_lo": 18.0,
-        "r_hand": (20.0, 0.0, 0.0),    # tight upward wrist snap
+        "r_sh": (0.0, 7.0, 5.0),
+        "r_up": (-95.0, 3.0, -37.0),   # crisp ~30 deg total muzzle flip (natural heavy gunslinger kick)
+        "r_lo": 11.0,
+        "r_hand": (12.0, 0.0, 0.0),    # tight upward wrist snap
         "r_grip": 1.0,
     }
     # Slight downward settle overshoot before returning to guard
     recover = dict(aim)
     recover["hip_off"] = (0.015, 0.012, -0.048)
-    recover["r_up"] = (-82.0, 4.0, -33.0)
-    recover["r_lo"] = 14.0
-    recover["r_hand"] = (-10.0, 0.0, 0.0)
+    recover["r_up"] = (-88.0, 2.0, -39.0)
+    recover["r_lo"] = 10.0
+    recover["r_hand"] = (-4.0, 0.0, 0.0)
     return guard, aim, aim_lock, recoil, recover
 
 
@@ -160,5 +160,5 @@ def build_shoot_revolver(render_video=True):
     return passed, metrics
 
 
-if __name__ == "__main__" or "__file__" in dir():
+if __name__ == "__main__":
     build_shoot_revolver()

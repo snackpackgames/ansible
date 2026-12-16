@@ -194,6 +194,97 @@ def solve_leg_ik(arm_ob, side, ankle_target, foot_pitch_deg=0.0, foot_yaw_deg=0.
     bpy.context.view_layer.update()
 
 
+# Canonical weapon-to-socket local mount (relative to Socket_*Hand head):
+# Weapon -Y (barrel) aligns along forearm axis (-Z at rest), +Z (top/sights) along thumb (-Y at rest).
+WEAPON_MOUNT_LOCAL = Euler((math.radians(90.0), 0.0, math.radians(180.0)), "XYZ").to_matrix().to_4x4()
+
+
+def socket_weapon_matrix(arm_ob, socket_name="Socket_RightHand"):
+    """Return the exact world-space 4x4 matrix of a weapon mounted on socket_name."""
+    bpy.context.view_layer.update()
+    pb = arm_ob.pose.bones[socket_name]
+    return arm_ob.matrix_world @ pb.matrix @ WEAPON_MOUNT_LOCAL
+
+
+def solve_arm_ik(arm_ob, side, socket_target, pole_dir=(0.65, 0.55, -0.52),
+                 hand_local_euler_deg=(0.0, 0.0, 0.0), blend=1.0):
+    """Exact analytical 2-bone arm IK: places Socket_<side>Hand head at socket_target
+    with a hinge-only elbow (local +X in [0, 135 deg]) and smooth FK->IK blend (0..1).
+    """
+    if blend <= 1e-4:
+        return
+    bpy.context.view_layer.update()
+    up_pb = arm_ob.pose.bones[f"{side}UpperArm"]
+    lo_pb = arm_ob.pose.bones[f"{side}LowerArm"]
+    hd_pb = arm_ob.pose.bones[f"{side}Hand"]
+    sk_pb = arm_ob.pose.bones[f"Socket_{side}Hand"]
+
+    fk_up_q = up_pb.rotation_euler.to_quaternion()
+    fk_lo_x = lo_pb.rotation_euler.x
+    fk_hd_q = hd_pb.rotation_euler.to_quaternion()
+
+    sh_pos = arm_ob.matrix_world @ up_pb.head
+    l1 = up_pb.bone.length
+    l2 = lo_pb.bone.length
+    # Offset from wrist (Hand.head) to Socket_*Hand.head along forearm/hand axis
+    sock_off = (sk_pb.bone.head_local - hd_pb.bone.head_local).length
+    # Target the wrist slightly back along the shoulder->target / forearm approach line
+    raw_tgt = Vector(socket_target)
+    # Approximate forearm-to-socket offset in two iterations so Socket_*Hand.head lands on raw_tgt
+    tgt = raw_tgt.copy()
+    pole_raw = Vector(pole_dir).normalized()
+
+    for _ in range(2):
+        d_vec = tgt - sh_pos
+        max_reach = l1 + l2 - 0.002
+        min_reach = abs(l1 - l2) + 0.02
+        d = max(min_reach, min(max_reach, d_vec.length))
+        u = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0.0, -1.0, 0.0))
+
+        pole = pole_raw - u * pole_raw.dot(u)
+        if pole.length < 1e-5:
+            pole = Vector((1.0 if side == "Left" else -1.0, 0.4, -0.5)).normalized()
+            pole = (pole - u * pole.dot(u)).normalized()
+        else:
+            pole.normalize()
+
+        cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)))
+        sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+        elbow_pos = sh_pos + u * (l1 * cos_a) + pole * (l1 * sin_a)
+
+        # UpperArm +Y along shoulder->elbow, +Z along -pole (inside of elbow bend -> positive +X hinge!)
+        arm_y = (elbow_pos - sh_pos).normalized()
+        arm_m = _orthonormal_basis_from_y_and_hint_z(arm_y, -pole)
+        _set_bone_world_basis(up_pb, arm_m)
+        bpy.context.view_layer.update()
+
+        elbow_cur = arm_ob.matrix_world @ lo_pb.head
+        fore_dir = (tgt - elbow_cur).normalized()
+        lo_pb.rotation_euler = (0.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+        base_m = lo_pb.matrix.to_3x3()
+        local_dir = base_m.inverted() @ fore_dir
+        elbow_angle = max(0.0, min(math.radians(135.0), math.atan2(local_dir.z, local_dir.y)))
+        lo_pb.rotation_mode = "XYZ"
+        lo_pb.rotation_euler = Euler((elbow_angle, 0.0, 0.0), "XYZ")
+        set_local_rot(arm_ob, f"{side}Hand", hand_local_euler_deg)
+        bpy.context.view_layer.update()
+
+        # Measure actual Socket_*Hand.head offset from wrist and shift wrist target so socket hits raw_tgt
+        sk_now = arm_ob.matrix_world @ sk_pb.head
+        wr_now = arm_ob.matrix_world @ hd_pb.head
+        tgt = raw_tgt - (sk_now - wr_now)
+
+    if blend < 0.9999:
+        ik_up_q = up_pb.rotation_euler.to_quaternion()
+        ik_lo_x = lo_pb.rotation_euler.x
+        ik_hd_q = hd_pb.rotation_euler.to_quaternion()
+        up_pb.rotation_euler = fk_up_q.slerp(ik_up_q, blend).to_euler("XYZ")
+        lo_pb.rotation_euler = Euler((fk_lo_x + (ik_lo_x - fk_lo_x) * blend, 0.0, 0.0), "XYZ")
+        hd_pb.rotation_euler = fk_hd_q.slerp(ik_hd_q, blend).to_euler("XYZ")
+        bpy.context.view_layer.update()
+
+
 def pose_hand_grip(arm_ob, side, amount=0.45, trigger_index=False):
     """Curl all 5 articulated digits smoothly (0.0 = open rest, 1.0 = tight fist).
     If trigger_index=True, index finger curves gently on a trigger while other fingers grip tightly.
@@ -250,7 +341,7 @@ def eval_segments(frame, segments):
 
 
 def render_clip_video(arm_ob, meshes, start_frame, end_frame, out_mp4, passed=True,
-                      repeats=2, ortho_scale=2.65, tile_sz=384):
+                      repeats=2, ortho_scale=2.65, tile_sz=384, pre_frame_fn=None):
     """Render side-by-side 3/4 Hero + Right Side views at 24 fps and encode an H.264 MP4 via ffmpeg."""
     import shutil
     import subprocess
@@ -307,6 +398,9 @@ def render_clip_video(arm_ob, meshes, start_frame, end_frame, out_mp4, passed=Tr
         for i, fr in enumerate(range(start_frame, end_frame)):
             scene.frame_set(fr)
             bpy.context.view_layer.update()
+            if pre_frame_fn is not None:
+                pre_frame_fn(fr)
+                bpy.context.view_layer.update()
             tiles = []
             for eye, rot, draw_ground in ((hero_eye, hero_rot, False), (side_eye, side_rot, True)):
                 cam.location = eye
@@ -543,7 +637,7 @@ def audit_clip(arm_ob, meshes, start_frame, end_frame, is_loop=True,
     return (not fails), metrics
 
 
-def render_frame_sheet(arm_ob, meshes, frames, out_path, passed=True, ortho_scale=2.55):
+def render_frame_sheet(arm_ob, meshes, frames, out_path, passed=True, ortho_scale=2.55, pre_frame_fn=None):
     """Render Front (top row) + Side (bottom row) orthographic frames with a pass/fail top bar."""
     scene = bpy.context.scene
     r = scene.render
@@ -588,6 +682,9 @@ def render_frame_sheet(arm_ob, meshes, frames, out_path, passed=True, ortho_scal
         for fr in frames:
             scene.frame_set(fr)
             bpy.context.view_layer.update()
+            if pre_frame_fn is not None:
+                pre_frame_fn(fr)
+                bpy.context.view_layer.update()
             for view, bucket in (("front", front_tiles), ("side", side_tiles)):
                 if view == "front":
                     cam.location = (0.0, -8.0, 1.08)
