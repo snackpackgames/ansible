@@ -1,0 +1,29 @@
+# Resolution: [Grilling] Synth-spaghetti western audio direction, combat juice, and WebAudio constraints (#33)
+
+- **Parent Map:** [Map: Neon Spaghetti Western UI & Visual/Audio Design System](https://github.com/snackpackgames/ansible/issues/30) (`#30`)
+- **Ticket:** [[Grilling] Synth-spaghetti western audio direction, combat juice, and WebAudio constraints](https://github.com/snackpackgames/ansible/issues/33) (`#33`)
+- **Resolved:** 2026-12-07
+
+---
+
+Locked the Neon Spaghetti Western audio direction, Drifter vocal archetype packs, canonical SFX/UI foley manifest, combat juice hierarchy, and single-threaded WebAudio / mobile budget architecture — extending [[Research] Godot 4 Compatibility renderer WebGL2 export & nakama-godot WebSocket auth on browser and mobile](https://github.com/snackpackgames/ansible/issues/3), [[Prototype] PS1-era Final Fantasy cinematic battle camera choreography](https://github.com/snackpackgames/ansible/issues/9), and [[Grilling] Typography pairing, localized text resilience, and UI accessibility](https://github.com/snackpackgames/ansible/issues/79).
+
+### 1. Synth-Spaghetti Western Audio Aesthetic & Music Scope
+- **Sonic Identity:** Morricone/Leone spaghetti-western bones (twangy spring-reverb baritone/electric guitar motifs, dusty whistle/harmonica accents, crisp metallic revolver/spur foley, stark dramatic space) fused with warm neon analog synth pads/basslines, subtle PS1-era grit, and sci-fi plasma/rail-revolver combat foley.
+- **Screen-Level Music Scope:** Single looping tracks per mode (**Title / Ansible Outpost**, **Star Map / Expedition**, **Standard Combat**, **Boss Combat**) plus short **Victory** and **Defeat** stingers with clean `0.4s` crossfades. Full multi-stem adaptive combat-to-outpost transitions and expanded OST are ruled **out of scope** for this milestone.
+- **Drifter & Enemy Vocal Callouts:** **7 reusable Drifter Voice Archetype Packs** (`≤ 1.5 MB` inside the `10 MB` budget, mono `22.05 kHz`) — 4 Human voices (2 masculine: `Frontier Grit Low`, `Frontier Drawl Mid-High`; 2 feminine: `Outlaw Sharpshooter Low-Alt`, `Frontier Trailblazer Bright`) and 3 Alien processed/vocoded voices (`Synth-Chitter`, `Resonant/Harmonic`, `Static-Visor`) — plus 2–3 compact Enemy Faction grunt/servo/growl packs. `6–7` `< 1.0s` language-neutral cues per voice (`turn_select`, `attack_effort`, `crit_callout`, `crossfire_bark`, `hit_pain`, `downed`, `victory_cheer`), capped at **1 global vocal clip** + `≥ 1.5s` cooldown per Drifter.
+
+### 2. Canonical SFX / UI Foley Catalog & Polyphony Limits
+- **UI & Frontier HUD Foley:** Revolver cylinder tick, `AIM`/`COMMIT` hammer-cock clack, drawer holster slide, pitch-stepped `Cylinder AP` chamber ratchet (`1→5`), dry-fire invalid click, Narrative radio chirp, Star Map sonar ping & warp whoosh.
+- **Combat Foley:** 5 weapon families (Revolver/Slug, Plasma, Rail/Sniper, Demolitionist blast, Shaman chime/synth), `Guard` holo-dome hum, `Holo-Shield` absorb & shatter, `Pending Intent` neon warning buzz, `Crossfire` dual-guitar power chord + tandem stinger, status cues (`Burn`, `Shock`, `Stun`, `Marked`).
+- **Variation & Voice Caps:** `±5%` pitch jitter + `±1 dB` variance (or 2–3 round-robin variants); hard cap of **`8` concurrent SFX voices** (+ `1` vocal bark + `1` active music stream / `2` during crossfade) and **`65ms` per-cue retrigger cooldown**.
+
+### 3. Combat Juice Rules
+- **4-Tier Impact Hierarchy:** Tier 0 Glance/Tick (`0ms` hit-stop, `0.08–0.12` shake), Tier 1 Standard (`52ms` hit-stop at `Engine.time_scale = 0.06`, `0.28` shake, `-2.0°` FOV punch), Tier 2 Heavy/Signature/KO (`75ms`, `0.40` shake, `-3.0°` FOV punch, `-3 dB` / `0.25s` BGM duck on KO), Tier 3 CRIT & `Crossfire` (`95ms`, `0.54` shake, `-4.5°` FOV punch, Leone visor cut-in, gold flash, `-4 dB` / `0.35s` BGM duck). Hit-stop fires **at most once per skill volley**; all SFX/voices stay strictly at **`1.0x` real time**.
+- **Floating Damage Numbers (MSDF):** Semantic color + scale + glyph tiers (`Standard`, `1.35x` `CRIT`, cyan `Holo-Shield` `-N 🛡` split cleanly on break, `0.85x` Guarded, emerald Heal, `MISS`, status pills) with a per-actor vertical-lane stagger queue (`24–28dp` step, max `3–4` concurrent).
+- **Secondary Visual Polish, Haptics & Accessibility Boundaries:** `0.14s`/`0.24s` actor shader `hit_flash` + recoil; edge-only photosensitivity-safe crimson (`≤ 0.25` alpha) and amber vignettes (zero full-screen white strobes); mobile `Input.vibrate_handheld` pulses (`12ms`/`18ms`/`38ms`) behind per-device `Haptics` toggle (off under `Reduced Motion`). Under `Reduced Motion`, audio/ducking stay intact while camera shake, FOV punches, edge glints, haptics, and rising popup arcs suppress. Under `2x` combat speed (`#71`), audio stays `1.0x` pitch while Tier 1 hit-stop drops and CRIT trims to `~40ms`.
+
+### 4. WebAudio Lifecycle, Mixing & Asset Budget
+- **Autoplay & Lifecycle:** Silent first-gesture `AudioContext` unlock + `0.4s` BGM fade-in (subtle corner unmute pill fallback only if entering gameplay before any gesture); auto-fade/pause on `visibilitychange` / `NOTIFICATION_APPLICATION_PAUSED` with explicit `AudioContext.resume()` on return (iOS Safari recovery).
+- **Per-Device Mix & Web-Safe `AudioManager`:** Logical channel gain (`Master`, `Music`, `SFX` + `Mute All`, `Battle Voices`, mobile `Haptics`) persisted in `user://settings.cfg`, avoiding Godot 4 Web `Sample` multi-bus routing pitfalls with zero runtime `AudioEffect` bus dependencies.
+- **Offline Pre-Bake & Launch Budget (`≤ 10 MB` compressed in `.pck`):** Ogg Vorbis (`44.1 kHz`, `96–112 kbps` stereo music / `64–96 kbps` mono long stingers, loaded per screen) + WAV (mono `22.05–44.1 kHz` short SFX/UI/voices), offline mastered to `-16 LUFS` Music / `-10 LUFS` SFX / `-1 dBTP`. Typed `AudioCueDB` + deterministic `scripts/generate_placeholder_audio.py` with 1:1 drop-in DAW/human master replacement.
