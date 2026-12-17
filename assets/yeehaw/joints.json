@@ -1,0 +1,762 @@
+{
+  "character": "Model Y33-H4W",
+  "skeleton_profile": "SkeletonProfileHumanoid",
+  "units": "metres",
+  "conventions": {
+    "forward": "-Y",
+    "up": "+Z",
+    "left": "+X",
+    "feet_z": 0.0
+  },
+  "joints": {
+    "Root": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "Hips": [
+      0.0,
+      0.0,
+      1.075
+    ],
+    "Spine": [
+      0.0,
+      -0.024,
+      1.195
+    ],
+    "Chest": [
+      0.0,
+      -0.048,
+      1.335
+    ],
+    "UpperChest": [
+      0.0,
+      -0.055,
+      1.48
+    ],
+    "Neck": [
+      0.0,
+      -0.062,
+      1.655
+    ],
+    "Head": [
+      0.0,
+      -0.068,
+      1.745
+    ],
+    "HeadTip": [
+      0.0,
+      -0.068,
+      1.988
+    ],
+    "LeftShoulder": [
+      0.135,
+      -0.025,
+      1.565
+    ],
+    "LeftUpperArm": [
+      0.305,
+      0.002,
+      1.555
+    ],
+    "LeftLowerArm": [
+      0.388,
+      0.032,
+      1.235
+    ],
+    "LeftHand": [
+      0.505,
+      -0.058,
+      0.875
+    ],
+    "LeftHandTip": [
+      0.518,
+      -0.066,
+      0.725
+    ],
+    "Socket_LeftHand": [
+      0.485,
+      -0.072,
+      0.72
+    ],
+    "RightShoulder": [
+      -0.135,
+      -0.025,
+      1.565
+    ],
+    "RightUpperArm": [
+      -0.305,
+      0.002,
+      1.555
+    ],
+    "RightLowerArm": [
+      -0.388,
+      0.032,
+      1.235
+    ],
+    "RightHand": [
+      -0.505,
+      -0.058,
+      0.875
+    ],
+    "RightHandTip": [
+      -0.518,
+      -0.066,
+      0.725
+    ],
+    "Socket_RightHand": [
+      -0.485,
+      -0.072,
+      0.72
+    ],
+    "LeftUpperLeg": [
+      0.142,
+      0.0,
+      1.062
+    ],
+    "LeftLowerLeg": [
+      0.184,
+      0.018,
+      0.655
+    ],
+    "LeftFoot": [
+      0.218,
+      0.016,
+      0.195
+    ],
+    "LeftToes": [
+      0.218,
+      -0.105,
+      0.042
+    ],
+    "LeftToesTip": [
+      0.218,
+      -0.235,
+      0.042
+    ],
+    "RightUpperLeg": [
+      -0.142,
+      0.0,
+      1.062
+    ],
+    "RightLowerLeg": [
+      -0.184,
+      0.018,
+      0.655
+    ],
+    "RightFoot": [
+      -0.218,
+      0.016,
+      0.195
+    ],
+    "RightToes": [
+      -0.218,
+      -0.105,
+      0.042
+    ],
+    "RightToesTip": [
+      -0.218,
+      -0.235,
+      0.042
+    ],
+    "LeftThumbMetacarpal": [
+      0.4885,
+      -0.1181,
+      0.7897
+    ],
+    "LeftThumbProximal": [
+      0.4729,
+      -0.1526,
+      0.749
+    ],
+    "LeftThumbDistal": [
+      0.4655,
+      -0.169,
+      0.7297
+    ],
+    "LeftThumbTip": [
+      0.4593,
+      -0.1827,
+      0.7136
+    ],
+    "LeftIndexProximal": [
+      0.518,
+      -0.114,
+      0.7303
+    ],
+    "LeftIndexIntermediate": [
+      0.5035,
+      -0.114,
+      0.6745
+    ],
+    "LeftIndexDistal": [
+      0.4938,
+      -0.114,
+      0.6373
+    ],
+    "LeftIndexTip": [
+      0.4858,
+      -0.114,
+      0.6064
+    ],
+    "LeftMiddleProximal": [
+      0.518,
+      -0.082,
+      0.7303
+    ],
+    "LeftMiddleIntermediate": [
+      0.5019,
+      -0.082,
+      0.6684
+    ],
+    "LeftMiddleDistal": [
+      0.4912,
+      -0.082,
+      0.6272
+    ],
+    "LeftMiddleTip": [
+      0.4823,
+      -0.082,
+      0.5928
+    ],
+    "LeftRingProximal": [
+      0.518,
+      -0.05,
+      0.7303
+    ],
+    "LeftRingIntermediate": [
+      0.5031,
+      -0.05,
+      0.6728
+    ],
+    "LeftRingDistal": [
+      0.4931,
+      -0.05,
+      0.6344
+    ],
+    "LeftRingTip": [
+      0.4848,
+      -0.05,
+      0.6025
+    ],
+    "LeftLittleProximal": [
+      0.518,
+      -0.018,
+      0.7303
+    ],
+    "LeftLittleIntermediate": [
+      0.5071,
+      -0.018,
+      0.6847
+    ],
+    "LeftLittleDistal": [
+      0.4998,
+      -0.018,
+      0.6544
+    ],
+    "LeftLittleTip": [
+      0.4937,
+      -0.018,
+      0.6291
+    ],
+    "RightThumbMetacarpal": [
+      -0.4885,
+      -0.1181,
+      0.7897
+    ],
+    "RightThumbProximal": [
+      -0.4729,
+      -0.1526,
+      0.749
+    ],
+    "RightThumbDistal": [
+      -0.4655,
+      -0.169,
+      0.7297
+    ],
+    "RightThumbTip": [
+      -0.4593,
+      -0.1827,
+      0.7136
+    ],
+    "RightIndexProximal": [
+      -0.518,
+      -0.114,
+      0.7303
+    ],
+    "RightIndexIntermediate": [
+      -0.5035,
+      -0.114,
+      0.6745
+    ],
+    "RightIndexDistal": [
+      -0.4938,
+      -0.114,
+      0.6373
+    ],
+    "RightIndexTip": [
+      -0.4858,
+      -0.114,
+      0.6064
+    ],
+    "RightMiddleProximal": [
+      -0.518,
+      -0.082,
+      0.7303
+    ],
+    "RightMiddleIntermediate": [
+      -0.5019,
+      -0.082,
+      0.6684
+    ],
+    "RightMiddleDistal": [
+      -0.4912,
+      -0.082,
+      0.6272
+    ],
+    "RightMiddleTip": [
+      -0.4823,
+      -0.082,
+      0.5928
+    ],
+    "RightRingProximal": [
+      -0.518,
+      -0.05,
+      0.7303
+    ],
+    "RightRingIntermediate": [
+      -0.5031,
+      -0.05,
+      0.6728
+    ],
+    "RightRingDistal": [
+      -0.4931,
+      -0.05,
+      0.6344
+    ],
+    "RightRingTip": [
+      -0.4848,
+      -0.05,
+      0.6025
+    ],
+    "RightLittleProximal": [
+      -0.518,
+      -0.018,
+      0.7303
+    ],
+    "RightLittleIntermediate": [
+      -0.5071,
+      -0.018,
+      0.6847
+    ],
+    "RightLittleDistal": [
+      -0.4998,
+      -0.018,
+      0.6544
+    ],
+    "RightLittleTip": [
+      -0.4937,
+      -0.018,
+      0.6291
+    ]
+  },
+  "bones": [
+    {
+      "name": "Root",
+      "parent": null,
+      "head": "Root",
+      "tail_offset": [
+        0.0,
+        0.0,
+        0.15
+      ],
+      "deform": false
+    },
+    {
+      "name": "Hips",
+      "parent": "Root",
+      "head": "Hips",
+      "tail": "Spine",
+      "deform": true
+    },
+    {
+      "name": "Spine",
+      "parent": "Hips",
+      "head": "Spine",
+      "tail": "Chest",
+      "deform": true
+    },
+    {
+      "name": "Chest",
+      "parent": "Spine",
+      "head": "Chest",
+      "tail": "UpperChest",
+      "deform": true
+    },
+    {
+      "name": "UpperChest",
+      "parent": "Chest",
+      "head": "UpperChest",
+      "tail": "Neck",
+      "deform": true
+    },
+    {
+      "name": "Neck",
+      "parent": "UpperChest",
+      "head": "Neck",
+      "tail": "Head",
+      "deform": true
+    },
+    {
+      "name": "Head",
+      "parent": "Neck",
+      "head": "Head",
+      "tail": "HeadTip",
+      "deform": true
+    },
+    {
+      "name": "LeftShoulder",
+      "parent": "UpperChest",
+      "head": "LeftShoulder",
+      "tail": "LeftUpperArm",
+      "deform": true
+    },
+    {
+      "name": "LeftUpperArm",
+      "parent": "LeftShoulder",
+      "head": "LeftUpperArm",
+      "tail": "LeftLowerArm",
+      "deform": true
+    },
+    {
+      "name": "LeftLowerArm",
+      "parent": "LeftUpperArm",
+      "head": "LeftLowerArm",
+      "tail": "LeftHand",
+      "deform": true
+    },
+    {
+      "name": "LeftHand",
+      "parent": "LeftLowerArm",
+      "head": "LeftHand",
+      "tail": "LeftHandTip",
+      "deform": true
+    },
+    {
+      "name": "Socket_LeftHand",
+      "parent": "LeftHand",
+      "head": "Socket_LeftHand",
+      "tail_offset": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "deform": false
+    },
+    {
+      "name": "RightShoulder",
+      "parent": "UpperChest",
+      "head": "RightShoulder",
+      "tail": "RightUpperArm",
+      "deform": true
+    },
+    {
+      "name": "RightUpperArm",
+      "parent": "RightShoulder",
+      "head": "RightUpperArm",
+      "tail": "RightLowerArm",
+      "deform": true
+    },
+    {
+      "name": "RightLowerArm",
+      "parent": "RightUpperArm",
+      "head": "RightLowerArm",
+      "tail": "RightHand",
+      "deform": true
+    },
+    {
+      "name": "RightHand",
+      "parent": "RightLowerArm",
+      "head": "RightHand",
+      "tail": "RightHandTip",
+      "deform": true
+    },
+    {
+      "name": "Socket_RightHand",
+      "parent": "RightHand",
+      "head": "Socket_RightHand",
+      "tail_offset": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "deform": false
+    },
+    {
+      "name": "LeftUpperLeg",
+      "parent": "Hips",
+      "head": "LeftUpperLeg",
+      "tail": "LeftLowerLeg",
+      "deform": true
+    },
+    {
+      "name": "LeftLowerLeg",
+      "parent": "LeftUpperLeg",
+      "head": "LeftLowerLeg",
+      "tail": "LeftFoot",
+      "deform": true
+    },
+    {
+      "name": "LeftFoot",
+      "parent": "LeftLowerLeg",
+      "head": "LeftFoot",
+      "tail": "LeftToes",
+      "deform": true
+    },
+    {
+      "name": "LeftToes",
+      "parent": "LeftFoot",
+      "head": "LeftToes",
+      "tail": "LeftToesTip",
+      "deform": true
+    },
+    {
+      "name": "RightUpperLeg",
+      "parent": "Hips",
+      "head": "RightUpperLeg",
+      "tail": "RightLowerLeg",
+      "deform": true
+    },
+    {
+      "name": "RightLowerLeg",
+      "parent": "RightUpperLeg",
+      "head": "RightLowerLeg",
+      "tail": "RightFoot",
+      "deform": true
+    },
+    {
+      "name": "RightFoot",
+      "parent": "RightLowerLeg",
+      "head": "RightFoot",
+      "tail": "RightToes",
+      "deform": true
+    },
+    {
+      "name": "RightToes",
+      "parent": "RightFoot",
+      "head": "RightToes",
+      "tail": "RightToesTip",
+      "deform": true
+    },
+    {
+      "name": "LeftThumbMetacarpal",
+      "parent": "LeftHand",
+      "head": "LeftThumbMetacarpal",
+      "tail": "LeftThumbProximal",
+      "deform": true
+    },
+    {
+      "name": "LeftThumbProximal",
+      "parent": "LeftThumbMetacarpal",
+      "head": "LeftThumbProximal",
+      "tail": "LeftThumbDistal",
+      "deform": true
+    },
+    {
+      "name": "LeftThumbDistal",
+      "parent": "LeftThumbProximal",
+      "head": "LeftThumbDistal",
+      "tail": "LeftThumbTip",
+      "deform": true
+    },
+    {
+      "name": "LeftIndexProximal",
+      "parent": "LeftHand",
+      "head": "LeftIndexProximal",
+      "tail": "LeftIndexIntermediate",
+      "deform": true
+    },
+    {
+      "name": "LeftIndexIntermediate",
+      "parent": "LeftIndexProximal",
+      "head": "LeftIndexIntermediate",
+      "tail": "LeftIndexDistal",
+      "deform": true
+    },
+    {
+      "name": "LeftIndexDistal",
+      "parent": "LeftIndexIntermediate",
+      "head": "LeftIndexDistal",
+      "tail": "LeftIndexTip",
+      "deform": true
+    },
+    {
+      "name": "LeftMiddleProximal",
+      "parent": "LeftHand",
+      "head": "LeftMiddleProximal",
+      "tail": "LeftMiddleIntermediate",
+      "deform": true
+    },
+    {
+      "name": "LeftMiddleIntermediate",
+      "parent": "LeftMiddleProximal",
+      "head": "LeftMiddleIntermediate",
+      "tail": "LeftMiddleDistal",
+      "deform": true
+    },
+    {
+      "name": "LeftMiddleDistal",
+      "parent": "LeftMiddleIntermediate",
+      "head": "LeftMiddleDistal",
+      "tail": "LeftMiddleTip",
+      "deform": true
+    },
+    {
+      "name": "LeftRingProximal",
+      "parent": "LeftHand",
+      "head": "LeftRingProximal",
+      "tail": "LeftRingIntermediate",
+      "deform": true
+    },
+    {
+      "name": "LeftRingIntermediate",
+      "parent": "LeftRingProximal",
+      "head": "LeftRingIntermediate",
+      "tail": "LeftRingDistal",
+      "deform": true
+    },
+    {
+      "name": "LeftRingDistal",
+      "parent": "LeftRingIntermediate",
+      "head": "LeftRingDistal",
+      "tail": "LeftRingTip",
+      "deform": true
+    },
+    {
+      "name": "LeftLittleProximal",
+      "parent": "LeftHand",
+      "head": "LeftLittleProximal",
+      "tail": "LeftLittleIntermediate",
+      "deform": true
+    },
+    {
+      "name": "LeftLittleIntermediate",
+      "parent": "LeftLittleProximal",
+      "head": "LeftLittleIntermediate",
+      "tail": "LeftLittleDistal",
+      "deform": true
+    },
+    {
+      "name": "LeftLittleDistal",
+      "parent": "LeftLittleIntermediate",
+      "head": "LeftLittleDistal",
+      "tail": "LeftLittleTip",
+      "deform": true
+    },
+    {
+      "name": "RightThumbMetacarpal",
+      "parent": "RightHand",
+      "head": "RightThumbMetacarpal",
+      "tail": "RightThumbProximal",
+      "deform": true
+    },
+    {
+      "name": "RightThumbProximal",
+      "parent": "RightThumbMetacarpal",
+      "head": "RightThumbProximal",
+      "tail": "RightThumbDistal",
+      "deform": true
+    },
+    {
+      "name": "RightThumbDistal",
+      "parent": "RightThumbProximal",
+      "head": "RightThumbDistal",
+      "tail": "RightThumbTip",
+      "deform": true
+    },
+    {
+      "name": "RightIndexProximal",
+      "parent": "RightHand",
+      "head": "RightIndexProximal",
+      "tail": "RightIndexIntermediate",
+      "deform": true
+    },
+    {
+      "name": "RightIndexIntermediate",
+      "parent": "RightIndexProximal",
+      "head": "RightIndexIntermediate",
+      "tail": "RightIndexDistal",
+      "deform": true
+    },
+    {
+      "name": "RightIndexDistal",
+      "parent": "RightIndexIntermediate",
+      "head": "RightIndexDistal",
+      "tail": "RightIndexTip",
+      "deform": true
+    },
+    {
+      "name": "RightMiddleProximal",
+      "parent": "RightHand",
+      "head": "RightMiddleProximal",
+      "tail": "RightMiddleIntermediate",
+      "deform": true
+    },
+    {
+      "name": "RightMiddleIntermediate",
+      "parent": "RightMiddleProximal",
+      "head": "RightMiddleIntermediate",
+      "tail": "RightMiddleDistal",
+      "deform": true
+    },
+    {
+      "name": "RightMiddleDistal",
+      "parent": "RightMiddleIntermediate",
+      "head": "RightMiddleDistal",
+      "tail": "RightMiddleTip",
+      "deform": true
+    },
+    {
+      "name": "RightRingProximal",
+      "parent": "RightHand",
+      "head": "RightRingProximal",
+      "tail": "RightRingIntermediate",
+      "deform": true
+    },
+    {
+      "name": "RightRingIntermediate",
+      "parent": "RightRingProximal",
+      "head": "RightRingIntermediate",
+      "tail": "RightRingDistal",
+      "deform": true
+    },
+    {
+      "name": "RightRingDistal",
+      "parent": "RightRingIntermediate",
+      "head": "RightRingDistal",
+      "tail": "RightRingTip",
+      "deform": true
+    },
+    {
+      "name": "RightLittleProximal",
+      "parent": "RightHand",
+      "head": "RightLittleProximal",
+      "tail": "RightLittleIntermediate",
+      "deform": true
+    },
+    {
+      "name": "RightLittleIntermediate",
+      "parent": "RightLittleProximal",
+      "head": "RightLittleIntermediate",
+      "tail": "RightLittleDistal",
+      "deform": true
+    },
+    {
+      "name": "RightLittleDistal",
+      "parent": "RightLittleIntermediate",
+      "head": "RightLittleDistal",
+      "tail": "RightLittleTip",
+      "deform": true
+    }
+  ]
+}
