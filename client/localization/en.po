@@ -1,0 +1,104 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Ansible 0.1\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "OUTPOST_TITLE"
+msgstr "Ansible Frontier Outpost"
+
+msgid "UI_BANNER_VICTORY"
+msgstr "Victory on the Frontier"
+
+msgid "UI_BANNER_DEFEAT"
+msgstr "Outpost Overrun"
+
+msgid "UI_BANNER_BOUNTY"
+msgstr "Bounty Claimed"
+
+msgid "UI_CTA_AIM"
+msgstr "Aim"
+
+msgid "UI_CTA_COMMIT"
+msgstr "Commit"
+
+msgid "UI_CTA_BACK"
+msgstr "Back"
+
+msgid "UI_SETTINGS_TITLE"
+msgstr "Stars & Sage: Settings"
+
+msgid "UI_SETTINGS_SECTION_ACCESSIBILITY"
+msgstr "Accessibility & Display"
+
+msgid "UI_SETTINGS_SECTION_AUDIO_HAPTICS"
+msgstr "Audio & Haptics"
+
+msgid "UI_SETTINGS_AUDIO_PLACEHOLDER"
+msgstr "Audio & haptics sliders connect here when AudioManager is active."
+
+msgid "UI_SETTINGS_REDUCED_MOTION"
+msgstr "Reduced Motion"
+
+msgid "UI_SETTINGS_CAMERA_SHAKE"
+msgstr "Camera Shake"
+
+msgid "UI_SETTINGS_OPAQUE_PANELS"
+msgstr "Opaque High-Contrast Panels"
+
+msgid "UI_SETTINGS_PSEUDO_LOC"
+msgstr "Developer Pseudolocalization (--pseudo-loc)"
+
+msgid "UI_SETTINGS_ACCENT_PRESET"
+msgstr "Semantic UI Accent Preset"
+
+msgid "UI_SETTINGS_TEXT_SCALE"
+msgstr "Stepped Text Scale"
+
+msgid "UI_SETTINGS_TEXT_SCALE_100"
+msgstr "100% (Standard)"
+
+msgid "UI_SETTINGS_TEXT_SCALE_115"
+msgstr "115% (Medium)"
+
+msgid "UI_SETTINGS_TEXT_SCALE_130"
+msgstr "130% (Large)"
+
+msgid "UI_SETTINGS_PREVIEW_LABEL"
+msgstr "Live Preview: {drifter} ready with {ap} AP."
+
+msgid "UI_SETTINGS_CLOSE"
+msgstr "Close & Apply"
+
+msgid "UI_ACCENT_DEFAULT_CYAN"
+msgstr "Default Starlight Cyan"
+
+msgid "UI_ACCENT_RED_GREEN_SAFE"
+msgstr "Red-Green Safe"
+
+msgid "UI_ACCENT_BLUE_YELLOW_SAFE"
+msgstr "Blue-Yellow Safe"
+
+msgid "UI_ACCENT_HIGH_CONTRAST_GOLD"
+msgstr "High-Contrast Monochrome + Gold"
+
+msgid "UI_TURNS_REMAINING"
+msgid_plural "UI_TURNS_REMAINING_PLURAL"
+msgstr[0] "{count} turn remaining"
+msgstr[1] "{count} turns remaining"
+
+msgid "UI_DRIFTERS_READY"
+msgid_plural "UI_DRIFTERS_READY_PLURAL"
+msgstr[0] "{count} Drifter ready"
+msgstr[1] "{count} Drifters ready"
+
+msgctxt "combat_status"
+msgid "STATUS_GUARD"
+msgstr "Guard"
+
+msgctxt "outpost_role"
+msgid "ROLE_DEFENDER"
+msgstr "Defender"

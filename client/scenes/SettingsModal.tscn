@@ -1,0 +1,111 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/settings_modal.gd" id="1_settings"]
+
+[node name="SettingsModal" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_settings")
+
+[node name="DimmerRect" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.03, 0.02, 0.05, 0.78)
+
+[node name="CenterContainer" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="PanelContainer" type="PanelContainer" parent="CenterContainer"]
+custom_minimum_size = Vector2(480, 0)
+layout_mode = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer/PanelContainer"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TitleLabel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_type_variation = &"DisplayBanner"
+text = "Stars & Sage: Settings"
+horizontal_alignment = 1
+
+[node name="AccessibilityHeader" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_type_variation = &"HeaderSlab"
+text = "Accessibility & Display"
+
+[node name="ReducedMotionCheck" type="CheckBox" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+text = "Reduced Motion"
+
+[node name="CameraShakeCheck" type="CheckBox" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+text = "Camera Shake"
+
+[node name="OpaquePanelsCheck" type="CheckBox" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+text = "Opaque High-Contrast Panels"
+
+[node name="PseudoLocCheck" type="CheckBox" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+text = "Developer Pseudolocalization (--pseudo-loc)"
+
+[node name="AccentLabel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_type_variation = &"MicroChrome"
+text = "Semantic UI Accent Preset"
+
+[node name="AccentOptionButton" type="OptionButton" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+
+[node name="TextScaleLabel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_type_variation = &"MicroChrome"
+text = "Stepped Text Scale"
+
+[node name="TextScaleOptionButton" type="OptionButton" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+
+[node name="HSeparatorAudio" type="HSeparator" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+
+[node name="AudioHapticsHeader" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_type_variation = &"HeaderSlab"
+text = "Audio & Haptics"
+
+[node name="AudioHapticsSlot" type="VBoxContainer" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="AudioPlaceholderLabel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer/AudioHapticsSlot"]
+layout_mode = 2
+theme_type_variation = &"MicroChrome"
+text = "Audio & haptics sliders connect here when AudioManager is active."
+autowrap_mode = 3
+
+[node name="HSeparatorPreview" type="HSeparator" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+
+[node name="PreviewLabel" type="Label" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+theme_type_variation = &"MonoTelemetry"
+text = "Live Preview: Y33-H4W ready with 3 AP."
+horizontal_alignment = 1
+
+[node name="CloseButton" type="Button" parent="CenterContainer/PanelContainer/VBoxContainer"]
+layout_mode = 2
+text = "Close & Apply"

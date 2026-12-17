@@ -14,6 +14,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 Nakama="*res://addons/com.heroiclabs.nakama/Nakama.gd"
+AccessibilitySettings="*res://scripts/ui/accessibility_settings.gd"
 
 [display]
 
@@ -21,6 +22,10 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://localization/en.po")
 
 [rendering]
 
