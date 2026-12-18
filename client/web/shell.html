@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<title>$GODOT_PROJECT_NAME</title>
+	<style>
+		:root {
+			--safe-top: env(safe-area-inset-top, 0px);
+			--safe-right: env(safe-area-inset-right, 0px);
+			--safe-bottom: env(safe-area-inset-bottom, 0px);
+			--safe-left: env(safe-area-inset-left, 0px);
+			--ink-bg: #0E0D11;
+			--ink-panel: rgba(14, 13, 17, 0.94);
+			--ink-text: #F2EBDC;
+			--ink-cyan: #38F0FF;
+		}
+		html, body {
+			margin: 0;
+			padding: 0;
+			width: 100vw;
+			height: 100dvh;
+			overflow: hidden;
+			background-color: var(--ink-bg);
+			color: var(--ink-text);
+			touch-action: none;
+			overscroll-behavior: none;
+			-webkit-user-select: none;
+			user-select: none;
+			font-family: system-ui, -apple-system, sans-serif;
+		}
+		#canvas {
+			display: block;
+			width: 100vw;
+			height: 100dvh;
+			touch-action: none;
+			outline: none;
+		}
+		#ansible-safe-probe {
+			position: fixed;
+			top: var(--safe-top);
+			right: var(--safe-right);
+			bottom: var(--safe-bottom);
+			left: var(--safe-left);
+			pointer-events: none;
+			visibility: hidden;
+		}
+		#ansible-text-modal {
+			position: fixed;
+			inset: 0;
+			display: none;
+			align-items: center;
+			justify-content: center;
+			background: rgba(14, 13, 17, 0.82);
+			z-index: 9999;
+			padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom)) max(16px, var(--safe-left));
+			box-sizing: border-box;
+		}
+		#ansible-text-modal.open {
+			display: flex;
+		}
+		.ansible-text-card {
+			width: min(440px, 92vw);
+			background: var(--ink-panel);
+			border: 2px solid var(--ink-cyan);
+			border-radius: 4px;
+			padding: 18px;
+			color: var(--ink-text);
+			box-sizing: border-box;
+		}
+		.ansible-text-card label {
+			display: block;
+			font-weight: 600;
+			margin-bottom: 10px;
+			font-size: 16px;
+		}
+		.ansible-text-card input {
+			width: 100%;
+			box-sizing: border-box;
+			padding: 12px;
+			font-size: 16px;
+			background: #0A0A0D;
+			color: var(--ink-text);
+			border: 1px solid var(--ink-cyan);
+			border-radius: 2px;
+		}
+		.ansible-text-actions {
+			display: flex;
+			justify-content: flex-end;
+			gap: 10px;
+			margin-top: 14px;
+		}
+		.ansible-text-actions button {
+			min-width: 96px;
+			min-height: 48px;
+			padding: 8px 16px;
+			font-size: 15px;
+			font-weight: 700;
+			border-radius: 2px;
+			cursor: pointer;
+		}
+		#ansible-text-cancel {
+			background: transparent;
+			color: var(--ink-text);
+			border: 1px solid #A39E99;
+		}
+		#ansible-text-commit {
+			background: var(--ink-cyan);
+			color: var(--ink-bg);
+			border: 2px solid var(--ink-cyan);
+		}
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas"></canvas>
+	<div id="ansible-safe-probe" aria-hidden="true"></div>
+
+	<div id="ansible-text-modal" role="dialog" aria-modal="true" aria-labelledby="ansible-text-label">
+		<div class="ansible-text-card">
+			<label id="ansible-text-label" for="ansible-text-field">Input</label>
+			<input id="ansible-text-field" type="text" autocomplete="off" />
+			<div class="ansible-text-actions">
+				<button id="ansible-text-cancel" type="button">Cancel</button>
+				<button id="ansible-text-commit" type="button">Commit</button>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		(function () {
+			let pendingTextResult = null;
+			const probe = document.getElementById('ansible-safe-probe');
+			const modal = document.getElementById('ansible-text-modal');
+			const labelEl = document.getElementById('ansible-text-label');
+			const inputEl = document.getElementById('ansible-text-field');
+			const cancelBtn = document.getElementById('ansible-text-cancel');
+			const commitBtn = document.getElementById('ansible-text-commit');
+
+			function readSafeAreaInsets() {
+				const rect = probe.getBoundingClientRect();
+				return {
+					top: Math.max(0, Math.round(rect.top)),
+					left: Math.max(0, Math.round(rect.left)),
+					right: Math.max(0, Math.round(window.innerWidth - rect.right)),
+					bottom: Math.max(0, Math.round(window.innerHeight - rect.bottom))
+				};
+			}
+
+			function isIosSafari() {
+				const ua = navigator.userAgent || '';
+				const isIos = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+				const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+				return isIos && isSafari;
+			}
+
+			function isStandalonePwa() {
+				return Boolean(window.navigator.standalone) || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+			}
+
+			function closeModal(status) {
+				modal.classList.remove('open');
+				if (status === 'submitted') {
+					pendingTextResult = { status: 'submitted', value: inputEl.value };
+				} else if (status === 'cancelled') {
+					pendingTextResult = { status: 'cancelled', value: '' };
+				}
+				const canvas = document.getElementById('canvas');
+				if (canvas) { canvas.focus(); }
+			}
+
+			cancelBtn.addEventListener('click', function () { closeModal('cancelled'); });
+			commitBtn.addEventListener('click', function () { closeModal('submitted'); });
+			inputEl.addEventListener('keydown', function (ev) {
+				if (ev.key === 'Enter') { ev.preventDefault(); closeModal('submitted'); }
+				if (ev.key === 'Escape') { ev.preventDefault(); closeModal('cancelled'); }
+			});
+
+			window.AnsibleWebShell = {
+				getSafeAreaInsets: readSafeAreaInsets,
+				getSafeAreaInsetsJson: function () { return JSON.stringify(readSafeAreaInsets()); },
+				canToggleFullscreen: function () {
+					return Boolean(document.fullscreenEnabled && !isIosSafari());
+				},
+				toggleFullscreen: function () {
+					if (!document.fullscreenEnabled) { return false; }
+					if (document.fullscreenElement) {
+						document.exitFullscreen().catch(function () {});
+						return false;
+					}
+					document.documentElement.requestFullscreen().catch(function () {});
+					return true;
+				},
+				shouldShowPwaHint: function () {
+					return isIosSafari() && !isStandalonePwa();
+				},
+				openTextInput: function (opts) {
+					pendingTextResult = null;
+					labelEl.textContent = (opts && opts.label) ? String(opts.label) : 'Input';
+					inputEl.type = (opts && opts.type) ? String(opts.type) : 'text';
+					inputEl.maxLength = (opts && opts.maxLength) ? Number(opts.maxLength) : 64;
+					inputEl.value = (opts && opts.value) ? String(opts.value) : '';
+					modal.classList.add('open');
+					inputEl.focus();
+					return true;
+				},
+				pollTextInputJson: function () {
+					if (!pendingTextResult) { return ''; }
+					const out = JSON.stringify(pendingTextResult);
+					pendingTextResult = null;
+					return out;
+				},
+				closeTextInput: function () {
+					modal.classList.remove('open');
+					pendingTextResult = null;
+				}
+			};
+		})();
+	</script>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+		const GODOT_CONFIG = $GODOT_CONFIG;
+		const engine = new Engine(GODOT_CONFIG);
+		engine.startGame();
+	</script>
+</body>
+</html>
