@@ -29,9 +29,14 @@ window/handheld/orientation=4
 
 locale/translations=PackedStringArray("res://localization/en.po")
 
+[audio]
+
+general/default_playback_type.web=2
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.05, 0.03, 0.09, 1)
