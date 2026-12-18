@@ -8,11 +8,12 @@ uniform float scanline_alpha : hint_range(0.0, 0.35) = 0.08;
 uniform float flicker_strength : hint_range(0.0, 0.15) = 0.025;
 
 void fragment() {
-	float scan = sin(UV.y * scanline_density + TIME * 3.5) * 0.5 + 0.5;
+	float t = mod(TIME, 1000.0);
+	float scan = sin(UV.y * scanline_density + t * 3.5) * 0.5 + 0.5;
 	float edge_x = min(UV.x, 1.0 - UV.x);
 	float edge_y = min(UV.y, 1.0 - UV.y);
 	float border = 1.0 - smoothstep(0.0, 0.035, min(edge_x, edge_y));
-	float pulse = 1.0 + sin(TIME * 4.2) * flicker_strength;
+	float pulse = 1.0 + sin(t * 4.2) * flicker_strength;
 
 	vec3 col = base_tint.rgb * pulse;
 	col += glow_color.rgb * (scan * scanline_alpha);
