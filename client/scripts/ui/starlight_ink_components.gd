@@ -72,11 +72,11 @@ class RevolverCylinderGauge:
 			chamber.custom_minimum_size = Vector2(24, 32)
 			var style := StyleBoxFlat.new()
 			if i < current_ap:
-				style.bg_color = AccessibilitySettings.get_active_accent()
-				style.border_color = AccessibilitySettings.get_color("text_primary")
+				style.bg_color = AccessibilitySettings.get_current_palette()["primary"]
+				style.border_color = AccessibilitySettings.get_current_palette()["text_primary"]
 			else:
 				style.bg_color = Color(0.1, 0.1, 0.1, 0.5)
-				style.border_color = AccessibilitySettings.get_color("text_secondary")
+				style.border_color = AccessibilitySettings.get_current_palette()["text_secondary"]
 			style.border_width_left = 1
 			style.border_width_right = 1
 			style.border_width_top = 1
@@ -127,9 +127,9 @@ class StatusPillWidget:
 		add_child(hbox)
 		
 		var style := StyleBoxFlat.new()
-		style.bg_color = AccessibilitySettings.get_color("buff") if is_buff else AccessibilitySettings.get_color("danger")
+		style.bg_color = AccessibilitySettings.get_current_palette()["buff"] if is_buff else AccessibilitySettings.get_current_palette()["danger"]
 		style.bg_color.a = 0.25
-		style.border_color = AccessibilitySettings.get_color("buff") if is_buff else AccessibilitySettings.get_color("danger")
+		style.border_color = AccessibilitySettings.get_current_palette()["buff"] if is_buff else AccessibilitySettings.get_current_palette()["danger"]
 		style.border_width_left = 1
 		style.border_width_right = 1
 		style.border_width_top = 1

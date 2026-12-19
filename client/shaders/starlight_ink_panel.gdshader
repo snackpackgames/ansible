@@ -18,7 +18,7 @@ float hash(vec2 p) {
 
 void fragment() {
     vec2 uv = UV;
-    float t = mod(TIME * 0.2, 1000.0) * motion_scale;
+    float t = mod(TIME, 1000.0) * 0.2 * motion_scale;
 
     // Straight top edge (1px hairline rule), analytical SDF torn edges on left, right, bottom
     float top_dist = uv.y;
@@ -26,10 +26,10 @@ void fragment() {
     float left_dist = uv.x;
     float right_dist = 1.0 - uv.x;
 
-    // Organic noise for torn edges
-    float noise_l = (hash(vec2(uv.y * 40.0, t)) - 0.5) * torn_depth;
-    float noise_r = (hash(vec2(uv.y * 40.0 + 10.0, t)) - 0.5) * torn_depth;
-    float noise_b = (hash(vec2(uv.x * 40.0 + 20.0, t)) - 0.5) * torn_depth;
+    // Static organic noise for torn edges (not animated: a tear must not jitter)
+    float noise_l = (hash(vec2(floor(uv.y * 40.0), 1.0)) - 0.5) * torn_depth;
+    float noise_r = (hash(vec2(floor(uv.y * 40.0), 11.0)) - 0.5) * torn_depth;
+    float noise_b = (hash(vec2(floor(uv.x * 40.0), 21.0)) - 0.5) * torn_depth;
 
     float effective_left = left_dist + noise_l;
     float effective_right = right_dist + noise_r;
