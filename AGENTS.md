@@ -52,7 +52,7 @@ docker compose up --build
 ## Playtesting with `godot-mcp-runtime`
 
 1. Ensure `godot` (4.5+) and Node.js 20+ are on `PATH`.
-2. `.mcp.json` registers `godot-runtime` (`npx -y godot-mcp-runtime`).
+2. `.mcp.json` registers `godot-runtime` (`npx -y godot-mcp-runtime@4.0.1`) and `blender` (`uvx blender-mcp@2.0.0`). Both are pinned, since an MCP server runs with your permissions; bump the version deliberately.
 3. Use `run_project` on `client/`, inspect visible Neon Western HUD Controls via UI discovery, click skills/targets or trigger live GDScript, and capture screenshots or run `scripts/record_playtest.sh` to produce reviewable MP4/GIF footage.
 4. Keep `.mcp/` ignored in git (auto-cleaned by `godot-mcp-runtime`).
 

@@ -66,5 +66,5 @@ case "$(uname -s)" in
 esac
 
 echo ""
-echo "MCP server config (.mcp.json) uses: npx -y godot-mcp-runtime"
+echo "MCP server config (.mcp.json) uses: npx -y godot-mcp-runtime@4.0.1"
 echo "Point your MCP client at this repo root to launch & drive client/ live."
