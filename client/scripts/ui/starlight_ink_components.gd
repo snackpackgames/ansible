@@ -1,88 +1,645 @@
 class_name StarlightInkComponents
 extends RefCounted
-## StarlightInkComponents: Reusable production Starlight Ink UI components,
-## Tactile CTA buttons, sliding panels, unboxed command lists, revolver cylinder AP gauges,
-## colorblind-safe 11-status grammar, and Holo-Shield bars fully integrated with AccessibilitySettings.
+## StarlightInkComponents: production Starlight Ink (C2 · Straight Top) UI components.
+## Torn-edge ink panels, tactile CTA buttons, sliding panels with row cascade, the unboxed
+## Command List, the fluted Revolver Cylinder AP gauge, the Sheriff-Star emblem, status pills
+## and the Holo-Shield bar. Every component restyles live when AccessibilitySettings changes
+## (accent preset, text scale, Reduced Motion, Opaque High-Contrast Panels).
+
+const PANEL_SHADER: Shader = preload("res://shaders/starlight_ink_panel.gdshader")
+const BUTTON_SHADER: Shader = preload("res://shaders/starlight_ink_button.gdshader")
+
+# Motion cadence (#86). Reduced Motion swaps translation/scale for short opacity changes.
+const PRESS_IN_SEC := 0.06
+const PRESS_HOLD_SEC := 0.28
+const PRESS_RELEASE_SEC := 0.22
+const PRESS_SCALE := 0.86
+const PRESS_MODULATE := Color(0.56, 0.62, 0.68, 1.0)
+const REDUCED_FLASH_SEC := 0.08
+const PANEL_IN_SEC := 0.65
+const PANEL_OUT_SEC := 0.55
+const PANEL_SLIDE_PX := 40.0
+const REDUCED_FADE_SEC := 0.10
+const ROW_CASCADE_SEC := 0.42
+const ROW_STAGGER_SEC := 0.075
+const ROW_NUDGE_SEC := 0.32
+const ROW_NUDGE_PX := 10.0
+
+# Theme-independent material colours (Starlight Ink design system tokens).
+const COL_BRASS := Color(0.76, 0.66, 0.50, 0.72)
+const COL_CARTRIDGE := Color(0.84, 0.68, 0.36, 1.0)
+const COL_CARTRIDGE_RIM := Color(0.92, 0.78, 0.50, 1.0)
+const COL_GUNMETAL := Color(0.16, 0.16, 0.19, 0.98)
+const COL_GUNMETAL_RIM := Color(0.46, 0.46, 0.48, 0.85)
+const COL_SPENT := Color(0.28, 0.26, 0.30, 0.45)
+const COL_HAIRLINE := Color(0.86, 0.84, 0.80, 0.20)
+
+const MIN_TOUCH := 48.0
+const PANEL_MARGIN := 16
+const TORN_DEPTH := 5.5
+
+static var _white_tex: ImageTexture = null
 
 
+static func palette() -> Dictionary:
+	return AccessibilitySettings.get_current_palette()
+
+
+static func reduced_motion() -> bool:
+	return AccessibilitySettings.reduced_motion
+
+
+static func white_texture() -> ImageTexture:
+	if _white_tex == null:
+		var img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		_white_tex = ImageTexture.create_from_image(img)
+	return _white_tex
+
+
+static func focus_ring_style() -> StyleBoxFlat:
+	## Universal 2px active-accent focus ring, drawn outside the control.
+	var sb := StyleBoxFlat.new()
+	sb.draw_center = false
+	sb.border_color = palette()["primary"]
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(2)
+	sb.set_expand_margin_all(2)
+	return sb
+
+
+static func connect_settings(callable: Callable) -> void:
+	if not AccessibilitySettings.settings_changed.is_connected(callable):
+		AccessibilitySettings.settings_changed.connect(callable)
+
+
+static func disconnect_settings(callable: Callable) -> void:
+	if AccessibilitySettings.settings_changed.is_connected(callable):
+		AccessibilitySettings.settings_changed.disconnect(callable)
+
+
+static func cascade_in(rows: Array) -> Tween:
+	## Row cascade: 0.42s fade per row with a 75ms stagger; one 0.10s fade under Reduced Motion.
+	if rows.is_empty():
+		return null
+	var host: Node = rows[0]
+	if not host.is_inside_tree():
+		for r in rows:
+			(r as CanvasItem).modulate.a = 1.0
+		return null
+	var tween := host.create_tween().set_parallel(true)
+	for i in range(rows.size()):
+		var row := rows[i] as CanvasItem
+		row.modulate.a = 0.0
+		if reduced_motion():
+			tween.tween_property(row, "modulate:a", 1.0, REDUCED_FADE_SEC)
+		else:
+			tween.tween_property(row, "modulate:a", 1.0, ROW_CASCADE_SEC).set_delay(i * ROW_STAGGER_SEC) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	return tween
+
+
+## Matte charcoal scrim slab: straight top with a 1px hairline, torn left/right/bottom.
+class StarlightInkPanel:
+	extends PanelContainer
+
+	var opaque_override: Variant = null  ## null = follow AccessibilitySettings.opaque_high_contrast_panels
+	var shader_material: ShaderMaterial
+
+	func _init() -> void:
+		shader_material = ShaderMaterial.new()
+		shader_material.shader = StarlightInkComponents.PANEL_SHADER
+		material = shader_material
+		var sb := StyleBoxTexture.new()
+		sb.texture = StarlightInkComponents.white_texture()
+		var pad := StarlightInkComponents.PANEL_MARGIN
+		var tear_pad := int(ceil(StarlightInkComponents.TORN_DEPTH))
+		sb.content_margin_left = pad + tear_pad
+		sb.content_margin_right = pad + tear_pad
+		sb.content_margin_top = pad
+		sb.content_margin_bottom = pad + tear_pad
+		add_theme_stylebox_override("panel", sb)
+		apply_settings()
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(apply_settings)
+		apply_settings()
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(apply_settings)
+
+	func is_opaque() -> bool:
+		if opaque_override != null:
+			return bool(opaque_override)
+		return AccessibilitySettings.opaque_high_contrast_panels
+
+	func apply_settings() -> void:
+		var pal := StarlightInkComponents.palette()
+		shader_material.set_shader_parameter("base_color", pal["panel"])
+		shader_material.set_shader_parameter("opaque_color", pal["panel_opaque"])
+		shader_material.set_shader_parameter("accent_color", pal["primary"])
+		shader_material.set_shader_parameter("opaque_mode", is_opaque())
+		shader_material.set_shader_parameter("torn_depth", StarlightInkComponents.TORN_DEPTH)
+		var grain_on := AccessibilitySettings.is_grain_and_scanlines_enabled()
+		shader_material.set_shader_parameter("motion_scale", AccessibilitySettings.get_motion_scale() if grain_on else 0.0)
+		_sync_size()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			_sync_size()
+
+	func _sync_size() -> void:
+		if size.x > 1.0 and size.y > 1.0:
+			shader_material.set_shader_parameter("panel_size", size)
+
+
+## Tactile CTA: calm cream-on-charcoal at rest, solid accent invert on hover/focus/active,
+## and the shared mechanical press on every input (mouse, touch, keyboard, gamepad).
 class StarlightInkButton:
 	extends Button
-	
+
 	var is_cta: bool = true
-	
-	func _ready() -> void:
-		custom_minimum_size = Vector2(maxf(custom_minimum_size.x, 48.0), maxf(custom_minimum_size.y, 48.0))
+	var is_active: bool = false : set = set_active  ## the one recommended action per view
+	var press_tween: Tween = null
+	var shader_material: ShaderMaterial
+	var _bg: ColorRect
+	var _hovered: bool = false
+	var _focused: bool = false
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(StarlightInkComponents.MIN_TOUCH, StarlightInkComponents.MIN_TOUCH)
 		focus_mode = FOCUS_ALL
+		shader_material = ShaderMaterial.new()
+		shader_material.shader = StarlightInkComponents.BUTTON_SHADER
+		_bg = ColorRect.new()
+		_bg.color = Color.WHITE
+		_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bg.show_behind_parent = true
+		_bg.material = shader_material
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(_bg, false, Node.INTERNAL_MODE_FRONT)
+		var empty := StyleBoxEmpty.new()
+		empty.content_margin_left = 16
+		empty.content_margin_right = 16
+		empty.content_margin_top = 8
+		empty.content_margin_bottom = 8
+		for st in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+			add_theme_stylebox_override(st, empty)
+		mouse_entered.connect(func() -> void:
+			_hovered = true
+			_update_state()
+		)
+		mouse_exited.connect(func() -> void:
+			_hovered = false
+			_update_state()
+		)
+		focus_entered.connect(func() -> void:
+			_focused = true
+			_update_state()
+		)
+		focus_exited.connect(func() -> void:
+			_focused = false
+			_update_state()
+		)
 		pressed.connect(_on_pressed_action)
-	
+		apply_settings()
+
+	func _ready() -> void:
+		custom_minimum_size = Vector2(maxf(custom_minimum_size.x, StarlightInkComponents.MIN_TOUCH), maxf(custom_minimum_size.y, StarlightInkComponents.MIN_TOUCH))
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(apply_settings)
+		apply_settings()
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(apply_settings)
+
+	func set_active(val: bool) -> void:
+		is_active = val
+		_update_state()
+
+	func apply_settings() -> void:
+		var pal := StarlightInkComponents.palette()
+		shader_material.set_shader_parameter("normal_bg", AccessibilitySettings.get_active_panel_color())
+		shader_material.set_shader_parameter("border_color", pal["text_secondary"])
+		shader_material.set_shader_parameter("active_accent", pal["primary"])
+		add_theme_stylebox_override("focus", StarlightInkComponents.focus_ring_style())
+		var font := AccessibilitySettings.get_role_font("BodySansSemiBold")
+		if font != null:
+			add_theme_font_override("font", font)
+		add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size("BodySans", AccessibilitySettings.is_compact_viewport))
+		_update_state()
+
+	func is_inverted() -> bool:
+		return (_hovered or _focused or is_active) and not disabled
+
+	func _update_state() -> void:
+		var pal := StarlightInkComponents.palette()
+		shader_material.set_shader_parameter("hover_amount", 1.0 if (_hovered or _focused) else 0.0)
+		shader_material.set_shader_parameter("selected_amount", 1.0 if is_active else 0.0)
+		shader_material.set_shader_parameter("disabled_amount", 1.0 if disabled else 0.0)
+		var ink: Color = pal["text_inverted"] if is_inverted() else pal["text_primary"]
+		for key in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+			add_theme_color_override(key, ink)
+		add_theme_color_override("font_disabled_color", pal["text_secondary"])
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED and size.x > 1.0:
+			shader_material.set_shader_parameter("panel_size", size)
+
 	func _on_pressed_action() -> void:
+		play_tactile_press()
 		var audio := get_node_or_null("/root/AudioManager")
-		if audio != null:
-			audio.play_ui_sfx("ui_revolver_tick")
+		if audio != null and audio.has_method("play_sfx"):
+			audio.play_sfx("ui_revolver_tick")
+
+	func play_tactile_press() -> Tween:
+		## 0.06s shrink to 0.86 + darken -> 0.28s held plateau -> 0.22s cubic release (0.56s).
+		## Reduced Motion: a 0.08s darkened flash with no scale.
+		if is_instance_valid(press_tween):
+			press_tween.kill()
+		scale = Vector2.ONE
+		modulate = Color.WHITE
+		pivot_offset = size * 0.5
+		press_tween = create_tween()
+		var set_pressed_amount := func(v: float) -> void: shader_material.set_shader_parameter("pressed_amount", v)
+		if StarlightInkComponents.reduced_motion():
+			press_tween.tween_method(set_pressed_amount, 1.0, 0.0, StarlightInkComponents.REDUCED_FLASH_SEC)
+			return press_tween
+		press_tween.set_parallel(true)
+		press_tween.tween_property(self, "scale", Vector2.ONE * StarlightInkComponents.PRESS_SCALE, StarlightInkComponents.PRESS_IN_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		press_tween.tween_property(self, "modulate", StarlightInkComponents.PRESS_MODULATE, StarlightInkComponents.PRESS_IN_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		press_tween.tween_method(set_pressed_amount, 0.0, 1.0, StarlightInkComponents.PRESS_IN_SEC)
+		# Release starts after the press-in plus the held plateau (explicit delay keeps the hold exact).
+		var release_at := StarlightInkComponents.PRESS_IN_SEC + StarlightInkComponents.PRESS_HOLD_SEC
+		press_tween.tween_property(self, "scale", Vector2.ONE, StarlightInkComponents.PRESS_RELEASE_SEC).set_delay(release_at).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		press_tween.tween_property(self, "modulate", Color.WHITE, StarlightInkComponents.PRESS_RELEASE_SEC).set_delay(release_at).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		press_tween.tween_method(set_pressed_amount, 1.0, 0.0, StarlightInkComponents.PRESS_RELEASE_SEC).set_delay(release_at).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		return press_tween
 
 
+## Animated sliding panel wrapper: 0.65s in / 0.55s out with a 40px horizontal slide;
+## a 0.10s opacity-only cross-fade under Reduced Motion.
 class StarlightInkSlidingPanel:
 	extends Control
-	
+
 	var is_open: bool = false
-	
-	func slide_in(animated: bool = true) -> void:
+	var slide_tween: Tween = null
+	var _rest_x: float = NAN
+
+	func _rest() -> float:
+		if is_nan(_rest_x):
+			_rest_x = position.x
+		return _rest_x
+
+	func slide_in(animated: bool = true) -> Tween:
 		is_open = true
 		visible = true
-		var rm := AccessibilitySettings.reduced_motion
-		if rm or not animated:
+		var rest := _rest()
+		if is_instance_valid(slide_tween):
+			slide_tween.kill()
+		if not animated or not is_inside_tree():
+			position.x = rest
 			modulate.a = 1.0
-			position.x = 0.0
-			return
-		
-		# Standard horizontal slide (0.65s IN, 40px cubic ease)
-		var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tween.tween_property(self, "position:x", 0.0, 0.65)
-		tween.tween_property(self, "modulate:a", 1.0, 0.65)
-	
-	func slide_out(animated: bool = true) -> void:
-		is_open = false
-		var rm := AccessibilitySettings.reduced_motion
-		if rm or not animated:
+			return null
+		slide_tween = create_tween().set_parallel(true)
+		if StarlightInkComponents.reduced_motion():
+			position.x = rest
+			slide_tween.tween_property(self, "modulate:a", 1.0, StarlightInkComponents.REDUCED_FADE_SEC).from(0.0)
+		else:
+			position.x = rest - StarlightInkComponents.PANEL_SLIDE_PX
 			modulate.a = 0.0
+			slide_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			slide_tween.tween_property(self, "position:x", rest, StarlightInkComponents.PANEL_IN_SEC)
+			slide_tween.tween_property(self, "modulate:a", 1.0, StarlightInkComponents.PANEL_IN_SEC)
+		return slide_tween
+
+	func slide_out(animated: bool = true) -> Tween:
+		is_open = false
+		var rest := _rest()
+		if is_instance_valid(slide_tween):
+			slide_tween.kill()
+		if not animated or not is_inside_tree():
+			modulate.a = 0.0
+			position.x = rest
 			visible = false
+			return null
+		slide_tween = create_tween().set_parallel(true)
+		if StarlightInkComponents.reduced_motion():
+			slide_tween.tween_property(self, "modulate:a", 0.0, StarlightInkComponents.REDUCED_FADE_SEC)
+		else:
+			slide_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			slide_tween.tween_property(self, "position:x", rest - StarlightInkComponents.PANEL_SLIDE_PX, StarlightInkComponents.PANEL_OUT_SEC)
+			slide_tween.tween_property(self, "modulate:a", 0.0, StarlightInkComponents.PANEL_OUT_SEC)
+		slide_tween.chain().tween_callback(func() -> void:
+			visible = false
+			position.x = rest
+		)
+		return slide_tween
+
+
+## One unboxed command row: ▸ cursor, label (wraps to 2 lines), right-aligned AP cost glyph.
+class StarlightInkCommandRow:
+	extends Button
+
+	var selected: bool = false
+	var nudge_tween: Tween = null
+	var _bg: ColorRect
+	var _content: HBoxContainer
+	var cursor_label: Label
+	var title_label: Label
+	var cost_label: Label
+	var _hovered: bool = false
+
+	func _init() -> void:
+		focus_mode = FOCUS_ALL
+		custom_minimum_size = Vector2(240, StarlightInkComponents.MIN_TOUCH)
+		text = ""
+		var empty := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+			add_theme_stylebox_override(st, empty)
+		_bg = ColorRect.new()
+		_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bg.show_behind_parent = true
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(_bg, false, Node.INTERNAL_MODE_FRONT)
+		_content = HBoxContainer.new()
+		_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_content.offset_left = 10
+		_content.offset_right = -10
+		_content.add_theme_constant_override("separation", 6)
+		add_child(_content)
+		cursor_label = Label.new()
+		cursor_label.custom_minimum_size = Vector2(14, 0)
+		cursor_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_content.add_child(cursor_label)
+		title_label = Label.new()
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title_label.max_lines_visible = 2
+		title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_content.add_child(title_label)
+		cost_label = Label.new()
+		cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_content.add_child(cost_label)
+		mouse_entered.connect(func() -> void:
+			_hovered = true
+			_update_visual()
+		)
+		mouse_exited.connect(func() -> void:
+			_hovered = false
+			_update_visual()
+		)
+		focus_entered.connect(_update_visual)
+		focus_exited.connect(_update_visual)
+
+	func set_content(title_txt: String, cost_txt: String, is_disabled: bool = false) -> void:
+		title_label.text = title_txt
+		cost_label.text = cost_txt
+		disabled = is_disabled
+		_update_visual()
+
+	func set_selected(val: bool) -> void:
+		selected = val
+		_update_visual()
+
+	func apply_settings() -> void:
+		var compact := AccessibilitySettings.is_compact_viewport
+		var body := AccessibilitySettings.get_role_font("BodySansSemiBold")
+		var mono := AccessibilitySettings.get_role_font("MonoTelemetry")
+		if body != null:
+			title_label.add_theme_font_override("font", body)
+			cursor_label.add_theme_font_override("font", body)
+		if mono != null:
+			cost_label.add_theme_font_override("font", mono)
+		title_label.add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size("BodySans", compact))
+		cursor_label.add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size("MicroChrome", compact))
+		cost_label.add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size("MonoTelemetry", compact))
+		add_theme_stylebox_override("focus", StarlightInkComponents.focus_ring_style())
+		_update_visual()
+
+	func _update_visual() -> void:
+		var pal := StarlightInkComponents.palette()
+		var ink: Color = pal["text_primary"]
+		var muted: Color = pal["text_secondary"]
+		if disabled:
+			cursor_label.text = ""
+			ink = muted
+			_bg.color = Color(0, 0, 0, 0)
+		elif selected:
+			cursor_label.text = "▸"
+			ink = pal["text_inverted"]
+			muted = pal["text_inverted"]
+			_bg.color = pal["primary"]
+		else:
+			cursor_label.text = "·" if (_hovered or has_focus()) else ""
+			_bg.color = Color(0, 0, 0, 0)
+		cursor_label.add_theme_color_override("font_color", muted)
+		title_label.add_theme_color_override("font_color", ink)
+		cost_label.add_theme_color_override("font_color", muted)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not selected:
+			draw_line(Vector2(0, size.y - 0.5), Vector2(size.x, size.y - 0.5), StarlightInkComponents.COL_HAIRLINE, 1.0)
+
+	func play_nudge() -> Tween:
+		## Active-row nudge: content slides in 10px over 0.32s; skipped under Reduced Motion.
+		if is_instance_valid(nudge_tween):
+			nudge_tween.kill()
+		_content.offset_left = 10
+		_content.offset_right = -10
+		if StarlightInkComponents.reduced_motion() or not is_inside_tree():
+			return null
+		nudge_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		nudge_tween.tween_property(_content, "offset_left", 10.0, StarlightInkComponents.ROW_NUDGE_SEC).from(10.0 + StarlightInkComponents.ROW_NUDGE_PX)
+		nudge_tween.tween_property(_content, "offset_right", -10.0, StarlightInkComponents.ROW_NUDGE_SEC).from(-10.0 + StarlightInkComponents.ROW_NUDGE_PX)
+		return nudge_tween
+
+
+## Vertical unboxed Command List with inline Cylinder AP cost glyphs (+1, •, ••).
+class StarlightInkCommandList:
+	extends VBoxContainer
+
+	signal command_selected(index: int)
+	signal command_activated(index: int)
+
+	var rows: Array[StarlightInkCommandRow] = []
+	var selected_index: int = -1
+
+	func _init() -> void:
+		add_theme_constant_override("separation", 0)
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(apply_settings)
+		apply_settings()
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(apply_settings)
+
+	func set_commands(items: Array) -> void:
+		## items: [{"label": String, "cost": String, "disabled": bool}]
+		for r in rows:
+			r.queue_free()
+		rows.clear()
+		selected_index = -1
+		for i in range(items.size()):
+			var it: Dictionary = items[i]
+			var row := StarlightInkCommandRow.new()
+			add_child(row)
+			row.set_content(String(it.get("label", "")), String(it.get("cost", "")), bool(it.get("disabled", false)))
+			row.apply_settings()
+			var idx := i
+			row.pressed.connect(func() -> void:
+				select(idx)
+				command_activated.emit(idx)
+			)
+			row.focus_entered.connect(func() -> void: select(idx))
+			rows.append(row)
+		for i in range(rows.size()):
+			if not rows[i].disabled:
+				select(i, false)
+				break
+
+	func select(index: int, animate: bool = true) -> void:
+		if index < 0 or index >= rows.size() or rows[index].disabled or index == selected_index:
 			return
-		
-		var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tween.tween_property(self, "position:x", -40.0, 0.55)
-		tween.tween_property(self, "modulate:a", 0.0, 0.55)
-		await tween.finished
-		visible = false
+		selected_index = index
+		for i in range(rows.size()):
+			rows[i].set_selected(i == index)
+		if animate:
+			rows[index].play_nudge()
+		command_selected.emit(index)
+
+	func cascade_in() -> Tween:
+		return StarlightInkComponents.cascade_in(rows)
+
+	func apply_settings() -> void:
+		for r in rows:
+			r.apply_settings()
 
 
+## Fluted 5-chamber Revolver Cylinder AP gauge: gunmetal drum plus standing brass
+## cartridges with active-accent plasma tips; spent AP stays visible as dim casings.
 class RevolverCylinderGauge:
-	extends HBoxContainer
-	
+	extends Control
+
 	var max_ap: int = 5
 	var current_ap: int = 5
-	
+	var show_cartridges: bool = true : set = set_show_cartridges
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_update_min_size()
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(queue_redraw)
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(queue_redraw)
+
+	func set_show_cartridges(val: bool) -> void:
+		show_cartridges = val
+		_update_min_size()
+		queue_redraw()
+
+	func _update_min_size() -> void:
+		custom_minimum_size = Vector2(54.0 + 14.0 * max_ap, 48.0) if show_cartridges else Vector2(48.0, 48.0)
+
 	func set_ap(current: int, maximum: int = 5) -> void:
-		current_ap = clampi(current, 0, maximum)
-		max_ap = maximum
-		for child in get_children():
-			child.queue_free()
-		
+		max_ap = maxi(1, maximum)
+		current_ap = clampi(current, 0, max_ap)
+		tooltip_text = "AP %d/%d" % [current_ap, max_ap]
+		_update_min_size()
+		queue_redraw()
+
+	func _draw() -> void:
+		var neon: Color = StarlightInkComponents.palette()["primary"]
+		var drum_r := minf(size.y * 0.45, 21.0)
+		var c := Vector2(drum_r + 3.0, size.y * 0.5) if show_cartridges else size * 0.5
+		draw_circle(c, drum_r, StarlightInkComponents.COL_GUNMETAL)
+		draw_arc(c, drum_r, 0.0, TAU, 32, StarlightInkComponents.COL_GUNMETAL_RIM, 1.5, true)
 		for i in range(max_ap):
-			var chamber := Panel.new()
-			chamber.custom_minimum_size = Vector2(24, 32)
-			var style := StyleBoxFlat.new()
+			var flute_ang := -PI * 0.5 + (float(i) + 0.5) * (TAU / float(max_ap))
+			draw_circle(c + Vector2(cos(flute_ang), sin(flute_ang)) * (drum_r * 1.02), drum_r * 0.16, Color(0.055, 0.050, 0.065, 0.95))
+		draw_circle(c, drum_r * 0.16, Color(0.55, 0.52, 0.48, 0.90))
+		draw_circle(c, drum_r * 0.07, Color(0.12, 0.11, 0.14, 1.0))
+		var orbit_r := drum_r * 0.57
+		var ch_r := drum_r * 0.23
+		for i in range(max_ap):
+			var ang := -PI * 0.5 + float(i) * (TAU / float(max_ap))
+			var p := c + Vector2(cos(ang), sin(ang)) * orbit_r
 			if i < current_ap:
-				style.bg_color = AccessibilitySettings.get_current_palette()["primary"]
-				style.border_color = AccessibilitySettings.get_current_palette()["text_primary"]
+				draw_circle(p, ch_r + 2.0, Color(neon.r, neon.g, neon.b, 0.28))
+				draw_circle(p, ch_r, StarlightInkComponents.COL_CARTRIDGE)
+				draw_circle(p, ch_r * 0.56, neon)
 			else:
-				style.bg_color = Color(0.1, 0.1, 0.1, 0.5)
-				style.border_color = AccessibilitySettings.get_current_palette()["text_secondary"]
-			style.border_width_left = 1
-			style.border_width_right = 1
-			style.border_width_top = 1
-			style.border_width_bottom = 1
-			chamber.add_theme_stylebox_override("panel", style)
-			add_child(chamber)
+				draw_circle(p, ch_r, Color(0.05, 0.045, 0.06, 0.98))
+				draw_arc(p, ch_r, 0.0, TAU, 16, Color(0.32, 0.30, 0.34, 0.75), 1.1, true)
+		if not show_cartridges:
+			return
+		var start_x := c.x + drum_r + 12.0
+		var base_y := size.y * 0.5 + 11.0
+		for i in range(max_ap):
+			var bx := start_x + float(i) * 14.0
+			var casing := Rect2(bx - 3.5, base_y - 13.0, 7.0, 11.5)
+			var rim := Rect2(bx - 4.4, base_y - 2.0, 8.8, 2.2)
+			var tip := PackedVector2Array([
+				Vector2(bx - 3.5, base_y - 13.0), Vector2(bx - 2.6, base_y - 18.5), Vector2(bx, base_y - 22.0),
+				Vector2(bx + 2.6, base_y - 18.5), Vector2(bx + 3.5, base_y - 13.0),
+			])
+			if i < current_ap:
+				draw_rect(casing, StarlightInkComponents.COL_CARTRIDGE, true)
+				draw_rect(rim, StarlightInkComponents.COL_CARTRIDGE_RIM, true)
+				draw_colored_polygon(tip, neon)
+			else:
+				draw_rect(casing, StarlightInkComponents.COL_SPENT, false, 1.1)
+				draw_rect(rim, StarlightInkComponents.COL_SPENT, true)
+				tip.append(tip[0])
+				draw_polyline(tip, StarlightInkComponents.COL_SPENT, 1.0, true)
+
+
+## Muted brass 5-point Sheriff-Star emblem; active-accent when it marks the acting Drifter.
+class SheriffStar:
+	extends Control
+
+	var active: bool = false : set = set_active
+
+	func _init(p_size: float = 20.0) -> void:
+		custom_minimum_size = Vector2(p_size, p_size)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(queue_redraw)
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(queue_redraw)
+
+	func set_active(val: bool) -> void:
+		active = val
+		queue_redraw()
+
+	func star_color() -> Color:
+		return StarlightInkComponents.palette()["primary"] if active else StarlightInkComponents.COL_BRASS
+
+	func _draw() -> void:
+		var col := star_color()
+		var c := size * 0.5
+		var r_outer := minf(size.x, size.y) * 0.44
+		var r_inner := r_outer * 0.42
+		var pts := PackedVector2Array()
+		for i in range(10):
+			var ang := -PI * 0.5 + float(i) * (TAU / 10.0)
+			pts.append(c + Vector2(cos(ang), sin(ang)) * (r_outer if i % 2 == 0 else r_inner))
+		draw_colored_polygon(pts, Color(col.r, col.g, col.b, 0.22))
+		pts.append(pts[0])
+		draw_polyline(pts, col, 1.4, true)
+		for i in range(5):
+			var ang := -PI * 0.5 + float(i) * (TAU / 5.0)
+			draw_circle(c + Vector2(cos(ang), sin(ang)) * r_outer, maxf(1.4, r_outer * 0.11), col)
 
 
 class StatusPillWidget:
