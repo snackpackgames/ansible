@@ -29,4 +29,21 @@ sandbox:
         credential: github-ansible-pat
       - domain: github.com
         credential: github-ansible-git
-      - domain: "*"
+      # Only the hosts the bootstrap and test suite use. This replaced a "*" entry, which
+      # allowed all egress and made the credential-scoped entries above meaningless.
+      # If a run fails on a blocked host, add that host here rather than restoring "*".
+      - domain: codeload.github.com
+      - domain: objects.githubusercontent.com
+      - domain: release-assets.githubusercontent.com
+      - domain: raw.githubusercontent.com
+      - domain: static.rust-lang.org
+      - domain: sh.rustup.rs
+      - domain: index.crates.io
+      - domain: static.crates.io
+      - domain: crates.io
+      - domain: proxy.golang.org
+      - domain: sum.golang.org
+      - domain: go.dev
+      - domain: dl.google.com
+      - domain: pypi.org
+      - domain: files.pythonhosted.org
