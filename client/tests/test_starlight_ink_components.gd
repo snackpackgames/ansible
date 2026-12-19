@@ -17,6 +17,8 @@ func _reset_settings() -> void:
 	AccessibilitySettings.reduced_motion = false
 	AccessibilitySettings.opaque_high_contrast_panels = false
 	AccessibilitySettings.accent_preset = 0
+	AccessibilitySettings.pseudo_loc = false
+	AccessibilitySettings.text_scale = 1.0
 
 
 # ---------- Panel ----------
@@ -261,22 +263,104 @@ func test_sheriff_star_active_uses_accent() -> void:
 	assert_eq(star.star_color(), AccessibilitySettings.get_current_palette()["primary"])
 
 
-# ---------- Status grammar & Holo-Shield (refined in the follow-up PR) ----------
+# ---------- Status grammar & Holo-Shield ----------
 
-func test_canonical_eleven_statuses() -> void:
-	assert_eq(StarlightInkComponents.StatusPillWidget.CANONICAL_STATUSES.size(), 11)
-	for status_name in StarlightInkComponents.StatusPillWidget.CANONICAL_STATUSES.keys():
+func test_canonical_eleven_statuses_shape_and_pip() -> void:
+	var statuses: Dictionary = StarlightInkComponents.StatusPillWidget.CANONICAL_STATUSES
+	assert_eq(statuses.size(), 11)
+	var buffs := 0
+	for status_name in statuses.keys():
 		var pill := StarlightInkComponents.StatusPillWidget.new()
 		add_child_autofree(pill)
-		pill.setup(status_name, "2")
-		assert_not_null(pill.get_child(0), "Status pill %s has container" % status_name)
+		pill.setup(status_name)
+		await wait_process_frames(1)
+		if pill.is_buff():
+			buffs += 1
+			assert_eq(pill.pip_label.text, "▲", "%s buff pip" % status_name)
+			assert_eq(pill.pill_points().size(), 0, "%s buff is a rounded box" % status_name)
+		else:
+			assert_eq(pill.pip_label.text, "▼", "%s debuff pip" % status_name)
+			var pts := pill.pill_points()
+			assert_eq(pts.size(), 4, "%s debuff is a notched polygon" % status_name)
+			assert_eq(pts[0].x, StarlightInkComponents.StatusPillWidget.NOTCH, "Angled leading edge")
+		assert_eq(pill.name_label.text, status_name)
+	assert_eq(buffs, 4, "Guard, Taunt, Overclock, Haste are the 4 buffs")
 
 
-func test_holo_shield_bar() -> void:
+func test_status_stacks_and_turns() -> void:
+	var burn := StarlightInkComponents.StatusPillWidget.new()
+	add_child_autofree(burn)
+	burn.setup("Burn")
+	burn.set_stacks(5)
+	assert_eq(burn.count_label.text, "x3", "Burn stacks cap at x3")
+	burn.set_stacks(0)
+	assert_eq(burn.count_label.text, "x1")
+	var guard := StarlightInkComponents.StatusPillWidget.new()
+	add_child_autofree(guard)
+	guard.setup("Guard")
+	guard.set_stacks(2)
+	assert_false(guard.count_label.visible, "Non-stacking statuses ignore stacks")
+	guard.set_turns(2)
+	assert_eq(guard.count_label.text, "2T")
+	assert_true(guard.count_label.visible)
+
+
+func test_status_pill_live_colours_and_pseudo_loc() -> void:
+	var pill := StarlightInkComponents.StatusPillWidget.new()
+	add_child_autofree(pill)
+	pill.setup("Shock")
+	AccessibilitySettings.accent_preset = 1
+	assert_eq(pill.pip_label.get_theme_color("font_color"), AccessibilitySettings.ACCENT_PRESETS[1]["danger"])
+	AccessibilitySettings.pseudo_loc = true
+	assert_ne(pill.name_label.text, "Shock", "Pseudo-loc reaches pill labels")
+	AccessibilitySettings.pseudo_loc = false
+	assert_eq(pill.name_label.text, "Shock")
+
+
+func test_holo_shield_bar_readout_and_overlay() -> void:
+	var bar := StarlightInkComponents.HoloShieldBar.new()
+	bar.size = Vector2(240, 40)
+	add_child_autofree(bar)
+	bar.setup("Y33-H4W", false, true)
+	bar.set_stats(80, 100, 30)
+	await wait_process_frames(2)
+	assert_eq(bar.readout_text(), "80/100 (+30)", "Monospace hp/max (+N) readout")
+	assert_true(bar.track.overlay.visible, "Shield overlay is drawn")
+	var r := bar.track.shield_rect()
+	assert_almost_eq(r.size.x, bar.track.size.x * 0.30, 0.5, "Shield width is shield/max of the track")
+	assert_lte(r.end.x, bar.track.size.x + 0.01, "Shield never runs past the track")
+	assert_true(bar.faction_bar.visible, "Friend shows the brass faction bar")
+	assert_true(bar.star.visible, "Active friend shows the Sheriff-Star")
+	assert_false(bar.badge.visible)
+	bar.set_stats(80, 100, 0)
+	assert_false(bar.track.overlay.visible)
+	assert_eq(bar.readout_text(), "80/100")
+
+
+func test_holo_shield_bar_low_hp_turns_danger() -> void:
 	var bar := StarlightInkComponents.HoloShieldBar.new()
 	add_child_autofree(bar)
-	bar.set_stats(80, 100, 30)
-	assert_eq(bar.get_child_count(), 1, "HoloShieldBar renders status readout")
+	bar.set_stats(25, 100, 0)
+	assert_true(bar.track.is_low())
+	bar.set_stats(26, 100, 0)
+	assert_false(bar.track.is_low())
+
+
+func test_holo_shield_bar_foe_intent_pulse_and_reduced_motion() -> void:
+	var bar := StarlightInkComponents.HoloShieldBar.new()
+	add_child_autofree(bar)
+	bar.setup("Void Raider", true)
+	bar.set_stats(140, 180, 0)
+	bar.set_intent(true)
+	assert_true(bar.badge.visible, "Foe shows the diamond badge")
+	assert_false(bar.faction_bar.visible)
+	assert_true(bar.intent_label.visible, "Pending Intent shows !")
+	assert_not_null(bar.pulse_tween, "! pulses")
+	AccessibilitySettings.reduced_motion = true
+	assert_null(bar.pulse_tween, "Pulse stops under Reduced Motion")
+	assert_eq(bar.intent_label.modulate.a, 1.0, "Steady and fully visible")
+	bar.set_intent(false)
+	assert_false(bar.intent_label.visible)
 
 
 func test_accessibility_accent_presets_and_opaque_panels() -> void:
