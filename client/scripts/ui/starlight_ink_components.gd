@@ -642,9 +642,12 @@ class SheriffStar:
 			draw_circle(c + Vector2(cos(ang), sin(ang)) * r_outer, maxf(1.4, r_outer * 0.11), col)
 
 
+## Colorblind-safe status tag: [pip] [label] [stacks/turns]. Buffs are rounded pills with ▲,
+## debuffs are notched pills with angled ends and ▼, so shape and pip carry the meaning even
+## where two presets make danger and accent nearly the same colour. Per-status icons: #128.
 class StatusPillWidget:
 	extends PanelContainer
-	
+
 	const CANONICAL_STATUSES := {
 		"Guard": {"type": "buff", "pip": "▲"},
 		"Taunt": {"type": "buff", "pip": "▲"},
@@ -658,64 +661,344 @@ class StatusPillWidget:
 		"Slow": {"type": "debuff", "pip": "▼"},
 		"Stun": {"type": "debuff", "pip": "▼"}
 	}
-	
+	const STACK_CAPS := {"Burn": 3, "Shock": 3}
+	const NOTCH := 7.0
+	const BUFF_RADIUS := 6
+	const TINT := 0.22
+
 	var status_name: String = "Guard"
-	var stacks_or_turns: String = "1"
-	
+	var stacks_or_turns: String = ""
+	var icon_rect: TextureRect
+	var pip_label: Label
+	var name_label: Label
+	var count_label: Label
+	var _box: HBoxContainer
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		_box = HBoxContainer.new()
+		_box.add_theme_constant_override("separation", 4)
+		_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_box)
+		icon_rect = TextureRect.new()
+		icon_rect.visible = false
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.custom_minimum_size = Vector2(14, 14)
+		_box.add_child(icon_rect)
+		pip_label = Label.new()
+		name_label = Label.new()
+		count_label = Label.new()
+		for lbl in [pip_label, name_label, count_label]:
+			lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_box.add_child(lbl)
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(_restyle)
+		_restyle()
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(_restyle)
+
 	func setup(p_status: String, p_stacks: String = "") -> void:
 		status_name = p_status
 		stacks_or_turns = p_stacks
-		
-		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 4)
-		
-		var info = CANONICAL_STATUSES.get(status_name, {"type": "buff", "pip": "▲"})
-		var is_buff = (info["type"] == "buff")
-		
-		var pip_lbl := Label.new()
-		pip_lbl.text = info["pip"]
-		hbox.add_child(pip_lbl)
-		
-		var text_lbl := Label.new()
-		text_lbl.text = status_name + ((" " + stacks_or_turns) if stacks_or_turns != "" else "")
-		TextOverflow.configure_tight_chrome(text_lbl, 13)
-		hbox.add_child(text_lbl)
-		
-		add_child(hbox)
-		
-		var style := StyleBoxFlat.new()
-		style.bg_color = AccessibilitySettings.get_current_palette()["buff"] if is_buff else AccessibilitySettings.get_current_palette()["danger"]
-		style.bg_color.a = 0.25
-		style.border_color = AccessibilitySettings.get_current_palette()["buff"] if is_buff else AccessibilitySettings.get_current_palette()["danger"]
-		style.border_width_left = 1
-		style.border_width_right = 1
-		style.border_width_top = 1
-		style.border_width_bottom = 1
-		style.corner_radius_top_left = 6 if is_buff else 2
-		style.corner_radius_bottom_left = 6 if is_buff else 2
-		style.corner_radius_top_right = 6 if is_buff else 2
-		style.corner_radius_bottom_right = 6 if is_buff else 2
-		add_theme_stylebox_override("panel", style)
+		_restyle()
+
+	func set_stacks(count: int) -> void:
+		## Burn and Shock stack x1-x3; other statuses ignore stacks.
+		if STACK_CAPS.has(status_name):
+			stacks_or_turns = "x%d" % clampi(count, 1, int(STACK_CAPS[status_name]))
+		_restyle()
+
+	func set_turns(turns: int) -> void:
+		stacks_or_turns = "%dT" % maxi(0, turns)
+		_restyle()
+
+	func set_icon(tex: Texture2D) -> void:
+		icon_rect.texture = tex
+		icon_rect.visible = tex != null
+
+	func is_buff() -> bool:
+		var info: Dictionary = CANONICAL_STATUSES.get(status_name, {"type": "buff"})
+		return info["type"] == "buff"
+
+	func signal_color() -> Color:
+		var pal := StarlightInkComponents.palette()
+		return pal["buff"] if is_buff() else pal["danger"]
+
+	func _restyle() -> void:
+		var pal := StarlightInkComponents.palette()
+		var compact := AccessibilitySettings.is_compact_viewport
+		var info: Dictionary = CANONICAL_STATUSES.get(status_name, {"type": "buff", "pip": "▲"})
+		pip_label.text = String(info["pip"])
+		name_label.text = AccessibilitySettings.localize(status_name)
+		count_label.text = stacks_or_turns
+		count_label.visible = stacks_or_turns != ""
+		var chrome := AccessibilitySettings.get_role_font("MicroChrome")
+		var mono := AccessibilitySettings.get_role_font("MonoTelemetry")
+		var chrome_size := AccessibilitySettings.get_scaled_font_size("MicroChrome", compact)
+		if chrome != null:
+			name_label.add_theme_font_override("font", chrome)
+			pip_label.add_theme_font_override("font", chrome)
+		if mono != null:
+			count_label.add_theme_font_override("font", mono)
+		name_label.add_theme_font_size_override("font_size", chrome_size)
+		pip_label.add_theme_font_size_override("font_size", maxi(10, chrome_size - 3))
+		count_label.add_theme_font_size_override("font_size", maxi(12, chrome_size - 1))
+		pip_label.add_theme_color_override("font_color", signal_color())
+		name_label.add_theme_color_override("font_color", pal["text_primary"])
+		count_label.add_theme_color_override("font_color", pal["text_secondary"])
+		var sb := StyleBoxEmpty.new()
+		var side := 8.0 + (0.0 if is_buff() else NOTCH)
+		sb.content_margin_left = side
+		sb.content_margin_right = side
+		sb.content_margin_top = 3
+		sb.content_margin_bottom = 3
+		add_theme_stylebox_override("panel", sb)
+		tooltip_text = "%s: %s %s" % ["Buff" if is_buff() else "Debuff", name_label.text, stacks_or_turns]
+		queue_redraw()
+
+	func pill_points() -> PackedVector2Array:
+		## Notched debuff outline (angled ends); empty for buffs, which draw a rounded box.
+		if is_buff():
+			return PackedVector2Array()
+		return PackedVector2Array([Vector2(NOTCH, 0), Vector2(size.x, 0), Vector2(size.x - NOTCH, size.y), Vector2(0, size.y)])
+
+	func _draw() -> void:
+		var pal := StarlightInkComponents.palette()
+		var col := signal_color()
+		var fill: Color = (pal["bg"] as Color).lerp(col, TINT)
+		if is_buff():
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = fill
+			sb.border_color = col
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(BUFF_RADIUS)
+			sb.anti_aliasing = true
+			draw_style_box(sb, Rect2(Vector2.ZERO, size))
+		else:
+			var pts := pill_points()
+			draw_colored_polygon(pts, fill)
+			pts.append(pts[0])
+			draw_polyline(pts, col, 1.0, true)
 
 
+## Diamond badge marking an enemy HP bar.
+class FoeBadge:
+	extends Control
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(18, 18)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var col: Color = StarlightInkComponents.palette()["danger"]
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.45
+		var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0), c + Vector2(0, -r)])
+		draw_polyline(pts, col, 1.2, true)
+		draw_circle(c, r * 0.28, col)
+
+
+## Diagonal-hatched translucent Holo-Shield overlay (clips its own hatch).
+class HoloShieldOverlay:
+	extends Control
+
+	const PITCH := 5.0
+
+	func _init() -> void:
+		clip_contents = true
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var buff: Color = StarlightInkComponents.palette()["buff"]
+		draw_rect(Rect2(Vector2.ZERO, size), Color(buff.r, buff.g, buff.b, 0.18), true)
+		var x := -size.y
+		while x < size.x:
+			draw_line(Vector2(x, size.y), Vector2(x + size.y, 0), Color(buff.r, buff.g, buff.b, 0.7), 2.0)
+			x += PITCH
+		draw_line(Vector2(0.5, 0), Vector2(0.5, size.y), buff, 1.0)
+
+
+## HP track with the calm cream fill (danger at <= 25%) and the Holo-Shield overlay.
+class HoloShieldTrack:
+	extends Control
+
+	const HEIGHT := 8.0
+
+	var hp: int = 100
+	var hp_max: int = 100
+	var shield: int = 0
+	var overlay: HoloShieldOverlay
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(160, HEIGHT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		overlay = HoloShieldOverlay.new()
+		add_child(overlay)
+
+	func is_low() -> bool:
+		return float(hp) / float(maxi(1, hp_max)) <= 0.25
+
+	func hp_ratio() -> float:
+		return clampf(float(hp) / float(maxi(1, hp_max)), 0.0, 1.0)
+
+	func shield_rect() -> Rect2:
+		## Shield is drawn over the end of the HP fill, capped at the track's width.
+		if shield <= 0:
+			return Rect2()
+		var w := size.x * clampf(float(shield) / float(maxi(1, hp_max)), 0.0, 1.0)
+		var left := clampf(size.x * hp_ratio(), 0.0, size.x - w)
+		return Rect2(left, 0, w, size.y)
+
+	func refresh() -> void:
+		var r := shield_rect()
+		overlay.visible = r.size.x > 0.0
+		overlay.position = r.position
+		overlay.size = r.size
+		overlay.queue_redraw()
+		queue_redraw()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			refresh()
+
+	func _draw() -> void:
+		var pal := StarlightInkComponents.palette()
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.20, 0.19, 0.22, 0.72), true)
+		var fill_col: Color = pal["danger"] if is_low() else Color(0.86, 0.85, 0.80, 0.95)
+		draw_rect(Rect2(0, 0, size.x * hp_ratio(), size.y), fill_col, true)
+
+
+## HP + Holo-Shield bar with a monospace hp/max (+N) readout. Friend: brass faction bar on
+## the left and a Sheriff-Star on the acting Drifter. Foe: diamond badge on the right and a
+## pulsing ! while the enemy has a Pending Intent (steady under Reduced Motion).
 class HoloShieldBar:
 	extends VBoxContainer
-	
+
+	const PULSE_SEC := 1.2
+
 	var hp_current: int = 100
 	var hp_max: int = 100
-	var shield_current: int = 25
-	
+	var shield_current: int = 0
+	var display_name: String = ""
+	var is_foe: bool = false
+	var is_active: bool = false
+	var has_intent: bool = false
+
+	var header: HBoxContainer
+	var faction_bar: ColorRect
+	var star: SheriffStar
+	var name_label: Label
+	var readout_label: Label
+	var shield_label: Label
+	var intent_label: Label
+	var badge: FoeBadge
+	var track: HoloShieldTrack
+	var pulse_tween: Tween = null
+
+	func _init() -> void:
+		add_theme_constant_override("separation", 4)
+		custom_minimum_size = Vector2(220, 0)
+		header = HBoxContainer.new()
+		header.add_theme_constant_override("separation", 6)
+		add_child(header)
+		faction_bar = ColorRect.new()
+		faction_bar.custom_minimum_size = Vector2(3, 0)
+		faction_bar.color = StarlightInkComponents.COL_BRASS
+		header.add_child(faction_bar)
+		star = SheriffStar.new(16.0)
+		star.active = true
+		header.add_child(star)
+		name_label = Label.new()
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.clip_text = true
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		header.add_child(name_label)
+		readout_label = Label.new()
+		header.add_child(readout_label)
+		shield_label = Label.new()
+		header.add_child(shield_label)
+		intent_label = Label.new()
+		intent_label.text = "!"
+		header.add_child(intent_label)
+		badge = FoeBadge.new()
+		header.add_child(badge)
+		track = HoloShieldTrack.new()
+		add_child(track)
+		_apply_layout()
+
+	func _enter_tree() -> void:
+		StarlightInkComponents.connect_settings(_restyle)
+		_restyle()
+
+	func _exit_tree() -> void:
+		StarlightInkComponents.disconnect_settings(_restyle)
+		if is_instance_valid(pulse_tween):
+			pulse_tween.kill()
+
+	func setup(p_name: String, foe: bool = false, active: bool = false) -> void:
+		display_name = p_name
+		is_foe = foe
+		is_active = active
+		_apply_layout()
+		_restyle()
+
+	func set_intent(val: bool) -> void:
+		has_intent = val
+		_apply_layout()
+		_update_pulse()
+
 	func set_stats(curr_hp: int, max_hp: int, shield: int) -> void:
-		hp_current = curr_hp
-		hp_max = max_hp
-		shield_current = shield
-		
-		for child in get_children():
-			child.queue_free()
-		
-		var bar_hbox := HBoxContainer.new()
-		var lbl := Label.new()
-		lbl.text = "HP: %d/%d (+%d)" % [hp_current, hp_max, shield_current]
-		TextOverflow.configure_tight_chrome(lbl, 13)
-		bar_hbox.add_child(lbl)
-		add_child(bar_hbox)
+		hp_max = maxi(1, max_hp)
+		hp_current = clampi(curr_hp, 0, hp_max)
+		shield_current = maxi(0, shield)
+		track.hp = hp_current
+		track.hp_max = hp_max
+		track.shield = shield_current
+		readout_label.text = "%d/%d" % [hp_current, hp_max]
+		shield_label.text = "(+%d)" % shield_current
+		shield_label.visible = shield_current > 0
+		track.refresh()
+
+	func readout_text() -> String:
+		return readout_label.text + ((" " + shield_label.text) if shield_label.visible else "")
+
+	func _apply_layout() -> void:
+		faction_bar.visible = not is_foe
+		star.visible = (not is_foe) and is_active
+		badge.visible = is_foe
+		intent_label.visible = is_foe and has_intent
+
+	func _restyle() -> void:
+		var pal := StarlightInkComponents.palette()
+		var compact := AccessibilitySettings.is_compact_viewport
+		name_label.text = AccessibilitySettings.localize(display_name) if display_name != "" else ""
+		var slab := AccessibilitySettings.get_role_font("HeaderSlabSemiBold")
+		var mono := AccessibilitySettings.get_role_font("MonoTelemetry")
+		if slab != null:
+			name_label.add_theme_font_override("font", slab)
+		for lbl in [readout_label, shield_label, intent_label]:
+			if mono != null:
+				lbl.add_theme_font_override("font", mono)
+			lbl.add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size("MonoTelemetry", compact))
+		name_label.add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size("BodySans", compact))
+		name_label.add_theme_color_override("font_color", pal["text_primary"])
+		readout_label.add_theme_color_override("font_color", pal["text_primary"])
+		shield_label.add_theme_color_override("font_color", pal["buff"])
+		intent_label.add_theme_color_override("font_color", pal["danger"])
+		badge.queue_redraw()
+		track.refresh()
+		_update_pulse()
+
+	func _update_pulse() -> void:
+		if is_instance_valid(pulse_tween):
+			pulse_tween.kill()
+		pulse_tween = null
+		intent_label.modulate.a = 1.0
+		if not (is_foe and has_intent) or StarlightInkComponents.reduced_motion() or not is_inside_tree():
+			return
+		pulse_tween = create_tween().set_loops()
+		pulse_tween.tween_property(intent_label, "modulate:a", 0.35, PULSE_SEC * 0.5).set_trans(Tween.TRANS_SINE)
+		pulse_tween.tween_property(intent_label, "modulate:a", 1.0, PULSE_SEC * 0.5).set_trans(Tween.TRANS_SINE)
