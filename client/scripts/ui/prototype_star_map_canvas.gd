@@ -13,6 +13,7 @@ signal poi_tapped(node_id: String)
 signal poi_double_tapped(node_id: String)
 signal background_tapped
 
+const NEBULA_SHADER: Shader = preload("res://shaders/prototype_star_map_nebula.gdshader")
 const PIXELS_PER_SU: float = 155.0
 const MIN_ZOOM: float = 0.58
 const MAX_ZOOM: float = 2.05
@@ -35,6 +36,8 @@ var _time: float = 0.0
 var _hovered_id: String = ""
 var _starfield: Array[Dictionary] = []
 var _scanner_grad_tex: GradientTexture2D = null
+var _nebula_rect: ColorRect
+var _nebula_mat: ShaderMaterial
 
 # Pointer & multi-touch state
 var _dragging_mouse: bool = false
@@ -50,6 +53,15 @@ func _init() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_generate_starfield()
+	_nebula_rect = ColorRect.new()
+	_nebula_rect.name = "NebulaBackdrop"
+	_nebula_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_nebula_rect.show_behind_parent = true
+	_nebula_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_nebula_mat = ShaderMaterial.new()
+	_nebula_mat.shader = NEBULA_SHADER
+	_nebula_rect.material = _nebula_mat
+	add_child(_nebula_rect)
 
 
 func bind_model(m: PrototypeStarMapModel) -> void:
@@ -79,6 +91,10 @@ func _process(delta: float) -> void:
 	var lerp_rate := 1.0 if reduced else clampf(delta * 9.5, 0.0, 1.0)
 	cam_world_center = cam_world_center.lerp(target_world_center, lerp_rate)
 	cam_zoom = lerpf(cam_zoom, target_zoom, lerp_rate)
+	if _nebula_mat != null:
+		_nebula_mat.set_shader_parameter("cam_offset", cam_world_center)
+		_nebula_mat.set_shader_parameter("cam_zoom", cam_zoom)
+		_nebula_mat.set_shader_parameter("motion_scale", 0.0 if reduced else 1.0)
 	queue_redraw()
 
 
@@ -270,8 +286,7 @@ func _draw() -> void:
 	if font_slab == null:
 		font_slab = ThemeDB.fallback_font
 
-	# 1. Deep void background + subtle chart grid
-	draw_rect(Rect2(Vector2.ZERO, size), col_bg)
+	# 1. Subtle chart grid & parallax stars over the neon pink/violet nebula shader backdrop
 	_draw_grid_and_stars(col_primary, col_muted)
 
 	# 2. Fog-of-war uncharted nebula vignette + Boss directional radar ping
@@ -337,14 +352,14 @@ func _draw() -> void:
 
 
 func _draw_grid_and_stars(col_primary: Color, col_muted: Color) -> void:
-	# Subtle 1.0 SU sector coordinate grid
+	# Subtle 1.0 SU sector coordinate grid (crisp over pink/violet nebula)
 	var tl := screen_to_world(Vector2.ZERO)
 	var br := screen_to_world(size)
 	var gx_start := int(floor(tl.x))
 	var gx_end := int(ceil(br.x))
 	var gy_start := int(floor(tl.y))
 	var gy_end := int(ceil(br.y))
-	var grid_col := Color(col_muted.r, col_muted.g, col_muted.b, 0.08)
+	var grid_col := Color(1.0, 0.88, 0.96, 0.085)
 	for gx in range(gx_start, gx_end + 1):
 		var sx := world_to_screen(Vector2(gx, 0.0)).x
 		draw_line(Vector2(sx, 0), Vector2(sx, size.y), grid_col, 1.0)
@@ -352,14 +367,16 @@ func _draw_grid_and_stars(col_primary: Color, col_muted: Color) -> void:
 		var sy := world_to_screen(Vector2(0.0, gy)).y
 		draw_line(Vector2(0, sy), Vector2(size.x, sy), grid_col, 1.0)
 
-	# Parallax starfield
+	# Parallax starfield (warm cream & neon pink/cyan sparkles)
 	var reduced := AccessibilitySettings.reduced_motion
-	for s in _starfield:
+	for i in range(_starfield.size()):
+		var s: Dictionary = _starfield[i]
 		var sp := world_to_screen(s["world"])
 		if sp.x < -10 or sp.x > size.x + 10 or sp.y < -10 or sp.y > size.y + 10:
 			continue
-		var twinkle := 1.0 if reduced else (0.72 + 0.28 * sin(_time * 1.4 + float(s["phase"])))
-		draw_circle(sp, float(s["size"]), Color(0.95, 0.92, 0.85, float(s["alpha"]) * twinkle))
+		var twinkle := 1.0 if reduced else (0.70 + 0.30 * sin(_time * 1.4 + float(s["phase"])))
+		var star_tint := Color(1.0, 0.94, 0.92) if (i % 4 != 0) else (Color(1.0, 0.62, 0.86) if (i % 8 == 0) else Color(0.55, 0.95, 1.0))
+		draw_circle(sp, float(s["size"]), Color(star_tint.r, star_tint.g, star_tint.b, minf(0.88, float(s["alpha"]) * 1.45 * twinkle)))
 
 	# Faint concentric astronomical compass crosshairs around origin
 	var orig := world_to_screen(Vector2.ZERO)
@@ -654,9 +671,9 @@ func _ensure_scanner_grad_tex() -> GradientTexture2D:
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.72, 0.93, 1.0])
 	grad.colors = PackedColorArray([
-		Color(1.0, 1.0, 1.0, 0.075),
-		Color(1.0, 1.0, 1.0, 0.045),
-		Color(1.0, 1.0, 1.0, 0.11),
+		Color(1.0, 1.0, 1.0, 0.10),
+		Color(1.0, 1.0, 1.0, 0.06),
+		Color(1.0, 1.0, 1.0, 0.16),
 		Color(1.0, 1.0, 1.0, 0.0),
 	])
 	var tex := GradientTexture2D.new()

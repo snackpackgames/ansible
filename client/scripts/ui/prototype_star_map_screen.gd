@@ -23,6 +23,8 @@ var _stage: Control
 var _canvas: PrototypeStarMapCanvas
 
 var _variant_root: Control
+var _modal_layer: Control
+var _confirm_modal_open: bool = false
 var _screenshot_path: String = ""
 var _screenshot_frames_left: int = -1
 
@@ -46,6 +48,12 @@ func _ready() -> void:
 	_stage.clip_contents = true
 	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_device_bezel.add_child(_stage)
+
+	_modal_layer = Control.new()
+	_modal_layer.name = "JumpConfirmModalLayer"
+	_modal_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.visible = false
+	_device_bezel.add_child(_modal_layer)
 
 	switcher = PrototypeStarMapSwitcher.new()
 	add_child(switcher)
@@ -91,11 +99,15 @@ func _parse_cli_args() -> void:
 			phone_sim_mode = true
 		elif a.begins_with("--select="):
 			select_arg = a.substr(9)
+		elif a == "--confirm":
+			_confirm_modal_open = true
 		elif a.begins_with("--screenshot="):
 			_screenshot_path = a.substr(13)
 			_screenshot_frames_left = 4
 	if not select_arg.is_empty():
 		model.select_node(select_arg)
+	if _confirm_modal_open:
+		call_deferred("_open_jump_confirm_modal")
 
 
 func _process(_delta: float) -> void:
@@ -187,11 +199,21 @@ func _on_poi_tapped(node_id: String) -> void:
 		_canvas.focus_node(node_id, false)
 
 
+func _input(event: InputEvent) -> void:
+	if not _confirm_modal_open or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var k := event as InputEventKey
+	if k.keycode == KEY_ESCAPE:
+		_close_jump_confirm_modal()
+		get_viewport().set_input_as_handled()
+	elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
+		_confirm_and_execute_jump()
+		get_viewport().set_input_as_handled()
+
+
 func _on_poi_double_tapped(node_id: String) -> void:
 	if node_id == model.selected_node_id and bool(model.preview_route.get("reachable", false)) and bool(model.preview_route.get("can_afford", false)):
-		model.execute_next_hop()
-		if _canvas != null:
-			_canvas.focus_node(model.current_node_id, false)
+		_open_jump_confirm_modal()
 
 
 func _can_rest_here() -> bool:
@@ -529,10 +551,7 @@ func _refresh_variant_b() -> void:
 			var commit := _make_cta(cta_txt, can_afford, 52)
 			commit.disabled = not can_afford
 			commit.custom_minimum_size.x = 166 if phone_sim_mode else 206
-			commit.pressed.connect(func() -> void:
-				if model.execute_next_hop() and _canvas != null:
-					_canvas.focus_node(model.current_node_id, false)
-			)
+			commit.pressed.connect(func() -> void: _open_jump_confirm_modal())
 			hb.add_child(commit)
 
 
@@ -701,10 +720,7 @@ func _refresh_variant_c() -> void:
 			var btn_lbl := ("NEED %s" % _fmt_jumps(int(r["total_jumps"])).to_upper()) if not can_afford else ("JUMP → %s (%s)" % [target_name, _fmt_jumps(fj)])
 			var commit := _make_cta(btn_lbl, can_afford, 48)
 			commit.disabled = not can_afford
-			commit.pressed.connect(func() -> void:
-				if model.execute_next_hop() and _canvas != null:
-					_canvas.focus_node(model.current_node_id, false)
-			)
+			commit.pressed.connect(func() -> void: _open_jump_confirm_modal())
 			rv.add_child(commit)
 
 	# Map pane corner zoom cluster
@@ -759,9 +775,7 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 		row_btn.add_theme_color_override("font_hover_color", txt_col)
 		row_btn.pressed.connect(func() -> void:
 			if selected and bool(route.get("reachable", false)) and bool(route.get("can_afford", false)):
-				model.execute_next_hop()
-				if _canvas != null:
-					_canvas.focus_node(model.current_node_id, false)
+				_open_jump_confirm_modal()
 			else:
 				_on_poi_tapped(nid)
 		)
@@ -822,8 +836,8 @@ func _append_compact_route_box(vb: VBoxContainer, n: Dictionary) -> void:
 	cost_row.add_theme_constant_override("h_separation", 6)
 	cost_row.add_theme_constant_override("v_separation", 6)
 	vb.add_child(cost_row)
-	cost_row.add_child(_make_floating_chip("%s (→%d)" % [_fmt_jumps(int(r["total_jumps"])), int(r["jumps_after"])], _pal()["primary"] if bool(r["can_afford"]) else _pal()["danger"]))
-	cost_row.add_child(_make_floating_chip("%s (→%d)" % [_fmt_cycles(int(r["total_cycles"])), maxi(0, int(r["threat_after"]))], _pal()["secondary"]))
+	cost_row.add_child(_make_floating_chip(_fmt_jumps(int(r["total_jumps"])), _pal()["primary"] if bool(r["can_afford"]) else _pal()["danger"]))
+	cost_row.add_child(_make_floating_chip(_fmt_cycles(int(r["total_cycles"])), _pal()["secondary"]))
 
 	if bool(r.get("triggers_distress", false)):
 		vb.add_child(_make_alert_box("⚠ Threat Distress", _pal()["secondary"]))
@@ -845,11 +859,114 @@ func _append_compact_route_box(vb: VBoxContainer, n: Dictionary) -> void:
 
 	var plot_btn := _make_cta(cta_label, can_afford, 48)
 	plot_btn.disabled = not can_afford
-	plot_btn.pressed.connect(func() -> void:
-		if model.execute_next_hop() and _canvas != null:
-			_canvas.focus_node(model.current_node_id, false)
-	)
+	plot_btn.pressed.connect(func() -> void: _open_jump_confirm_modal())
 	vb.add_child(plot_btn)
+
+
+# ==============================================================================
+# JUMP CONFIRMATION MODAL (Before -> After Resource & Time Deltas)
+# ==============================================================================
+func _open_jump_confirm_modal() -> void:
+	var r := model.preview_route
+	if r.is_empty() or not bool(r.get("reachable", false)) or not bool(r.get("can_afford", false)):
+		_confirm_modal_open = false
+		return
+	var hops: Array = r["hops"]
+	if hops.is_empty():
+		return
+
+	_confirm_modal_open = true
+	_clear_children(_modal_layer)
+	_modal_layer.visible = true
+
+	# Dimmed full-bleed backdrop (click outside to cancel)
+	var dim := Button.new()
+	dim.flat = false
+	dim.focus_mode = Control.FOCUS_NONE
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim_sb := StyleBoxFlat.new()
+	dim_sb.bg_color = Color(0.03, 0.02, 0.05, 0.68)
+	for st in ["normal", "hover", "pressed"]:
+		dim.add_theme_stylebox_override(st, dim_sb)
+	dim.pressed.connect(_close_jump_confirm_modal)
+	_modal_layer.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_modal_layer.add_child(center)
+
+	var modal := SIC.StarlightInkPanel.new()
+	modal.opaque_override = true
+	modal.custom_minimum_size = Vector2(360 if phone_sim_mode else 430, 0)
+	center.add_child(modal)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	modal.add_child(vb)
+
+	var first_hop: Dictionary = hops[0]
+	var dest_node: Dictionary = model.nodes[first_hop["to"]]
+	var is_lj := bool(first_hop["is_long_jump"])
+	var hop_j := int(first_hop["jumps"])
+	var hop_c := int(first_hop["cycles"])
+	var jumps_after := model.jumps_remaining - hop_j
+	var threat_after := maxi(0, model.threat_clock - hop_c)
+
+	var heading := "%s → %s" % ["Confirm Long-Jump" if is_lj else "Confirm Jump", String(dest_node["name"])]
+	vb.add_child(_make_wrapped_label(heading, "HeaderSlab", _pal()["primary"]))
+
+	if hops.size() > 1:
+		var final_name: String = model.nodes[r["target_id"]]["name"]
+		vb.add_child(_make_label("Hop 1 of %d toward %s" % [hops.size(), final_name], "MicroChrome", _pal()["text_secondary"]))
+
+	# Before -> After resource & time delta rows
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(grid)
+
+	grid.add_child(_make_label("Jumps", "BodySans", _pal()["text_secondary"]))
+	grid.add_child(_make_label("%d → %d" % [model.jumps_remaining, jumps_after], "MonoTelemetry", _pal()["danger"] if jumps_after <= 1 else _pal()["primary"]))
+	grid.add_child(_make_label("(-%s)" % _fmt_jumps(hop_j), "MonoTelemetry", _pal()["text_secondary"]))
+
+	grid.add_child(_make_label("Threat Clock", "BodySans", _pal()["text_secondary"]))
+	grid.add_child(_make_label("%s → %s" % [_fmt_cycles(model.threat_clock), _fmt_cycles(threat_after)], "MonoTelemetry", _pal()["danger"] if threat_after <= 1 else _pal()["secondary"]))
+	grid.add_child(_make_label("(-%s)" % _fmt_cycles(hop_c), "MonoTelemetry", _pal()["text_secondary"]))
+
+	if bool(first_hop["hazard_uncountered"]):
+		vb.add_child(_make_alert_box("⚠ %s · +1 Cycle" % String(first_hop["hazard_situation"]), _pal()["secondary"]))
+	if threat_after <= 1:
+		vb.add_child(_make_alert_box("⚠ Threat Clock Distress", _pal()["secondary"]))
+	if bool(r.get("point_of_no_return", false)):
+		vb.add_child(_make_alert_box("⚠ No Safe Return", _pal()["danger"]))
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+	vb.add_child(btn_row)
+
+	var cancel_btn := _make_cta("CANCEL", false, 48)
+	cancel_btn.pressed.connect(_close_jump_confirm_modal)
+	btn_row.add_child(cancel_btn)
+
+	var confirm_btn := _make_cta("CONFIRM LONG-JUMP" if is_lj else "CONFIRM JUMP", true, 48)
+	confirm_btn.pressed.connect(_confirm_and_execute_jump)
+	btn_row.add_child(confirm_btn)
+
+
+func _close_jump_confirm_modal() -> void:
+	_confirm_modal_open = false
+	if _modal_layer != null:
+		_modal_layer.visible = false
+		_clear_children(_modal_layer)
+
+
+func _confirm_and_execute_jump() -> void:
+	_close_jump_confirm_modal()
+	if model.execute_next_hop() and _canvas != null:
+		_canvas.focus_node(model.current_node_id, false)
 
 
 func _make_zoom_cluster() -> HBoxContainer:
