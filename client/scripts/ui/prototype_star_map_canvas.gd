@@ -26,10 +26,10 @@ var safe_focus_margin_left: float = 0.0
 var safe_focus_margin_bottom: float = 0.0
 var safe_focus_margin_top: float = 0.0
 
-var cam_world_center: Vector2 = Vector2(-1.4, 0.0)
-var target_world_center: Vector2 = Vector2(-1.4, 0.0)
-var cam_zoom: float = 1.0
-var target_zoom: float = 1.0
+var cam_world_center: Vector2 = Vector2.ZERO
+var target_world_center: Vector2 = Vector2.ZERO
+var cam_zoom: float = 0.88
+var target_zoom: float = 0.88
 
 var _time: float = 0.0
 var _hovered_id: String = ""
