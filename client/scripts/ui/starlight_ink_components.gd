@@ -1002,3 +1002,233 @@ class HoloShieldBar:
 		pulse_tween = create_tween().set_loops()
 		pulse_tween.tween_property(intent_label, "modulate:a", 0.35, PULSE_SEC * 0.5).set_trans(Tween.TRANS_SINE)
 		pulse_tween.tween_property(intent_label, "modulate:a", 1.0, PULSE_SEC * 0.5).set_trans(Tween.TRANS_SINE)
+
+
+## Reusable modal presenter enforcing max-1-modal depth and ≤ 88% SafeAreaFrame height cap with internal scrolling.
+class StarlightInkModalPresenter:
+	extends Control
+
+	signal modal_presented(modal: Control)
+	signal modal_closed(modal: Control)
+
+	var current_modal: Control = null
+	var scrim: ColorRect
+
+	func _init() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scrim = ColorRect.new()
+		scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scrim.color = Color(0, 0, 0, 0.7)
+		add_child(scrim)
+
+	func present(modal: Control) -> void:
+		if is_instance_valid(current_modal):
+			close_current()
+		current_modal = modal
+		var scroll := ScrollContainer.new()
+		scroll.name = "ModalScroll"
+		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		modal.reparent(scroll) if modal.get_parent() else scroll.add_child(modal)
+		add_child(scroll)
+		call_deferred("_apply_height_cap")
+		modal_presented.emit(modal)
+
+	func close_current() -> void:
+		if is_instance_valid(current_modal):
+			var m := current_modal
+			current_modal = null
+			# Detach immediately so max-1-modal depth holds within the same frame; free at idle.
+			var node_to_free: Node = m.get_parent() if m.get_parent() is ScrollContainer else m
+			if node_to_free.get_parent():
+				node_to_free.get_parent().remove_child(node_to_free)
+			node_to_free.queue_free()
+			modal_closed.emit(m)
+
+	func _apply_height_cap() -> void:
+		if not is_instance_valid(current_modal):
+			return
+		var parent_h := size.y if size.y > 0 else 720.0
+		var max_h := parent_h * 0.88
+		current_modal.custom_minimum_size.y = minf(current_modal.custom_minimum_size.y, max_h)
+
+
+## Fog-of-War Star Map Shell: interactive canvas, slim expedition bar, and 2-step POI Inspector drawer with PLOT JUMP CTA.
+class StarlightInkStarMapShell:
+	extends Control
+
+	signal poi_selected(poi_id: String)
+	signal plot_jump_requested(poi_id: String)
+	signal extract_requested
+
+	var expedition_bar: HBoxContainer
+	var inspector_drawer: Control
+	var plot_jump_btn: Button
+	var active_poi_id: String = ""
+
+	func _init() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_build_ui()
+
+	func _build_ui() -> void:
+		expedition_bar = HBoxContainer.new()
+		expedition_bar.name = "ExpeditionBar"
+		expedition_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		add_child(expedition_bar)
+
+		inspector_drawer = Control.new()
+		inspector_drawer.name = "POIInspector"
+		add_child(inspector_drawer)
+
+		plot_jump_btn = StarlightInkComponents.StarlightInkButton.new()
+		plot_jump_btn.text = "PLOT JUMP"
+		plot_jump_btn.is_active = true
+		plot_jump_btn.custom_minimum_size = Vector2(StarlightInkComponents.MIN_TOUCH, StarlightInkComponents.MIN_TOUCH)
+		plot_jump_btn.pressed.connect(func() -> void:
+			var audio := get_node_or_null("/root/AudioManager")
+			if audio != null and audio.has_method("play_sfx"):
+				audio.play_sfx("ui_warp_whoosh")
+			plot_jump_requested.emit(active_poi_id)
+		)
+		inspector_drawer.add_child(plot_jump_btn)
+
+	func select_poi(poi_id: String) -> void:
+		active_poi_id = poi_id
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null and audio.has_method("play_sfx"):
+			audio.play_sfx("ui_sonar_ping")
+		poi_selected.emit(poi_id)
+
+
+## Narrative Scene Dialog Shell: asymmetric split with warm-cream story card and ≥ 48dp Choice Rows.
+class StarlightInkNarrativeShell:
+	extends Control
+
+	signal choice_selected(index: int)
+
+	var story_panel: Control
+	var choices_container: VBoxContainer
+	var choices: Array[Button] = []
+
+	func _init() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var split := HBoxContainer.new()
+		split.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(split)
+
+		story_panel = StarlightInkComponents.StarlightInkPanel.new()
+		story_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.add_child(story_panel)
+
+		choices_container = VBoxContainer.new()
+		choices_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choices_container.add_theme_constant_override("separation", 8)
+		split.add_child(choices_container)
+
+	func set_choices(items: Array) -> void:
+		for c in choices:
+			c.queue_free()
+		choices.clear()
+		for i in range(items.size()):
+			var it: Dictionary = items[i]
+			var btn := StarlightInkComponents.StarlightInkButton.new()
+			btn.text = String(it.get("label", ""))
+			btn.custom_minimum_size = Vector2(0, StarlightInkComponents.MIN_TOUCH)
+			var idx := i
+			btn.pressed.connect(func() -> void:
+				var audio := get_node_or_null("/root/AudioManager")
+				if audio != null and audio.has_method("play_sfx"):
+					audio.play_sfx("ui_radio_chirp")
+				choice_selected.emit(idx)
+			)
+			choices_container.add_child(btn)
+			choices.append(btn)
+
+
+## Reusable Master-Detail container: side-by-side on Wide/Medium, Two-Screen Drill-Down on Compact.
+class StarlightInkMasterDetailContainer:
+	extends Control
+
+	signal item_selected(id: String)
+	signal back_pressed
+
+	var split: HBoxContainer
+	var list_pane: VBoxContainer
+	var detail_pane: Control
+	var back_btn: Button
+	var is_compact_mode: bool = false
+	var showing_detail_on_compact: bool = false
+
+	func _init() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		split = HBoxContainer.new()
+		split.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		split.add_theme_constant_override("separation", 16)
+		add_child(split)
+
+		list_pane = VBoxContainer.new()
+		list_pane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.add_child(list_pane)
+
+		detail_pane = StarlightInkComponents.StarlightInkPanel.new()
+		detail_pane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.add_child(detail_pane)
+
+		back_btn = StarlightInkComponents.StarlightInkButton.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(StarlightInkComponents.MIN_TOUCH, StarlightInkComponents.MIN_TOUCH)
+		back_btn.visible = false
+		back_btn.pressed.connect(func() -> void:
+			showing_detail_on_compact = false
+			_update_view_mode()
+			back_pressed.emit()
+		)
+		add_child(back_btn)
+
+	func set_compact(compact: bool) -> void:
+		is_compact_mode = compact
+		_update_view_mode()
+
+	func _update_view_mode() -> void:
+		if is_compact_mode:
+			list_pane.visible = not showing_detail_on_compact
+			detail_pane.visible = showing_detail_on_compact
+			back_btn.visible = showing_detail_on_compact
+		else:
+			list_pane.visible = true
+			detail_pane.visible = true
+			back_btn.visible = false
+
+
+## Ansible Outpost Hub Shell: top Resource Bar, collapsible Navigation Rail, and Master-Detail container.
+class StarlightInkOutpostHubShell:
+	extends Control
+
+	var resource_bar: HBoxContainer
+	var nav_rail: VBoxContainer
+	var master_detail: StarlightInkMasterDetailContainer
+
+	func _init() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var vb := VBoxContainer.new()
+		vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(vb)
+
+		resource_bar = HBoxContainer.new()
+		vb.add_child(resource_bar)
+
+		var hb := HBoxContainer.new()
+		hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vb.add_child(hb)
+
+		nav_rail = VBoxContainer.new()
+		hb.add_child(nav_rail)
+
+		master_detail = StarlightInkMasterDetailContainer.new()
+		master_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(master_detail)
+
+	func set_compact_rail(compact: bool) -> void:
+		nav_rail.custom_minimum_size.x = 56.0 if compact else 180.0
+		master_detail.set_compact(compact)
+
