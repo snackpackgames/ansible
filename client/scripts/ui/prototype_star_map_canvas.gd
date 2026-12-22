@@ -34,6 +34,7 @@ var target_zoom: float = 1.0
 var _time: float = 0.0
 var _hovered_id: String = ""
 var _starfield: Array[Dictionary] = []
+var _scanner_grad_tex: GradientTexture2D = null
 
 # Pointer & multi-touch state
 var _dragging_mouse: bool = false
@@ -276,25 +277,25 @@ func _draw() -> void:
 	# 2. Fog-of-war uncharted nebula vignette + Boss directional radar ping
 	_draw_boss_ping(col_danger, font_mono)
 
-	# 3. Scanner Radius Ring & Long-Jump Ring around current node
+	# 3. Scanner Radius (soft atmospheric fog-clearing tint, no dashed line)
+	#    & Long-Jump Ring (the sole crisp tactical movement ring when unlocked)
 	var cur_pos: Vector2 = model.nodes[model.current_node_id]["pos"]
 	var cur_screen := world_to_screen(cur_pos)
 	var scan_su := model.get_effective_scanner_su()
 	var scan_px := scan_su * PIXELS_PER_SU * cam_zoom
-	_draw_dashed_circle(cur_screen, scan_px, Color(col_primary.r, col_primary.g, col_primary.b, 0.42), 1.6, 48, 0.55)
-	draw_circle(cur_screen, scan_px, Color(col_primary.r, col_primary.g, col_primary.b, 0.045))
-	var scan_lbl := "SCAN BAND %d · %.1f SU" % [model.get_effective_scanner_band(), scan_su]
-	draw_string(font_mono, cur_screen + Vector2(-72, -scan_px - 8), scan_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(col_primary.r, col_primary.g, col_primary.b, 0.78))
+	_draw_scanner_fog_field(cur_screen, scan_px, col_primary)
 
 	var lj_su := model.get_effective_long_jump_su()
 	if lj_su > 0.0:
 		var lj_px := lj_su * PIXELS_PER_SU * cam_zoom
-		if absf(lj_su - scan_su) < 0.05:
-			lj_px += 6.0 # Crisp concentric separation when Scanner & Long-Jump share the same SU
-		var lj_col := Color(col_secondary.r, col_secondary.g, col_secondary.b, 0.72 if model.allow_long_jump_routing else 0.25)
-		_draw_dashed_circle(cur_screen, lj_px, lj_col, 2.1, 36, 0.42)
-		var lj_lbl := "LONG-JUMP · %.1f SU (2J)" % lj_su
-		draw_string(font_mono, cur_screen + Vector2(-76, lj_px + 15), lj_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, lj_col)
+		var lj_active := model.allow_long_jump_routing
+		var lj_col := Color(col_secondary.r, col_secondary.g, col_secondary.b, 0.78 if lj_active else 0.24)
+		_draw_dashed_circle(cur_screen, lj_px, lj_col, 2.0, 40, 0.45)
+		var lj_lbl := "LONG-JUMP · %.1f SU" % lj_su
+		var lbl_pos := cur_screen + Vector2(-62, lj_px + 16)
+		if lbl_pos.y > size.y - 72.0:
+			lbl_pos = cur_screen + Vector2(lj_px * 0.72 + 8, lj_px * 0.65)
+		draw_string(font_mono, lbl_pos, lj_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, lj_col)
 
 	# 4. Constellation jump lanes
 	for e in model.edges:
@@ -622,6 +623,37 @@ func _draw_diegetic_halo(node_id: String, col_primary: Color, col_secondary: Col
 		draw_rect(r, col, false, 1.3)
 		draw_string(font_mono, r.position + Vector2(6, 14), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 		x += w + 4.0
+
+
+func _ensure_scanner_grad_tex() -> GradientTexture2D:
+	if _scanner_grad_tex != null:
+		return _scanner_grad_tex
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.72, 0.93, 1.0])
+	grad.colors = PackedColorArray([
+		Color(1.0, 1.0, 1.0, 0.075),
+		Color(1.0, 1.0, 1.0, 0.045),
+		Color(1.0, 1.0, 1.0, 0.11),
+		Color(1.0, 1.0, 1.0, 0.0),
+	])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 256
+	tex.height = 256
+	_scanner_grad_tex = tex
+	return _scanner_grad_tex
+
+
+func _draw_scanner_fog_field(center: Vector2, radius: float, tint: Color) -> void:
+	## Smooth GPU-interpolated radial fog-clearing field representing passive Scanner reach,
+	## with no dashed boundary line competing against the active Long-Jump ring.
+	var tex := _ensure_scanner_grad_tex()
+	var r := radius * 1.04
+	var rect := Rect2(center - Vector2(r, r), Vector2(r * 2.0, r * 2.0))
+	draw_texture_rect(tex, rect, false, tint)
 
 
 func _draw_dashed_circle(center: Vector2, radius: float, color: Color, width: float, segments: int, dash_ratio: float) -> void:
