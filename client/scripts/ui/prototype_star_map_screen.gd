@@ -22,7 +22,6 @@ var _device_bezel: PanelContainer
 var _stage: Control
 var _canvas: PrototypeStarMapCanvas
 
-# Dynamic variant references refreshed on model.state_changed
 var _variant_root: Control
 var _screenshot_path: String = ""
 var _screenshot_frames_left: int = -1
@@ -195,6 +194,26 @@ func _on_poi_double_tapped(node_id: String) -> void:
 			_canvas.focus_node(model.current_node_id, false)
 
 
+func _can_rest_here() -> bool:
+	if model.squad_hp_pct >= 100:
+		return false
+	var cur: Dictionary = model.nodes[model.current_node_id]
+	return bool(cur["is_waystation"]) or not bool(cur["rested"])
+
+
+func _rest_label() -> String:
+	var cur: Dictionary = model.nodes[model.current_node_id]
+	return "REST +75% · 1C" if bool(cur["is_waystation"]) else "REST +35% · 1C"
+
+
+func _make_ship_art(w: float, h: float) -> PrototypeShipArtwork:
+	var art := PrototypeShipArtwork.new()
+	art.custom_minimum_size = Vector2(w, h)
+	art.ship_id = String(model.get_ship()["id"])
+	art.jury_rigged = model.jury_rigged
+	return art
+
+
 # ==============================================================================
 # VARIANT A: Chart & Drawer (Full-bleed canvas + slim top bar + right POI Drawer)
 # ==============================================================================
@@ -205,9 +224,9 @@ var _a_bottom_left_holder: Control
 func _build_variant_a_skeleton() -> void:
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas.show_diegetic_halo = false
-	_canvas.safe_focus_margin_top = 60.0
+	_canvas.safe_focus_margin_top = 74.0
 	_canvas.safe_focus_margin_bottom = 54.0
-	_canvas.safe_focus_margin_right = 270.0 if phone_sim_mode else 340.0
+	_canvas.safe_focus_margin_right = 250.0 if phone_sim_mode else 310.0
 	_variant_root.add_child(_canvas)
 
 	_a_top_holder = MarginContainer.new()
@@ -219,22 +238,22 @@ func _build_variant_a_skeleton() -> void:
 	_variant_root.add_child(_a_top_holder)
 
 	_a_drawer_holder = MarginContainer.new()
-	var drawer_w := 272.0 if phone_sim_mode else 348.0
+	var drawer_w := 248.0 if phone_sim_mode else 308.0
 	_a_drawer_holder.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_a_drawer_holder.offset_left = -drawer_w - 10
 	_a_drawer_holder.offset_right = -10
-	_a_drawer_holder.offset_top = 74 if not phone_sim_mode else 64
+	_a_drawer_holder.offset_top = 86 if not phone_sim_mode else 74
 	_a_drawer_holder.offset_bottom = -56 if not phone_sim_mode else -12
 	_a_drawer_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_variant_root.add_child(_a_drawer_holder)
 
-	_a_bottom_left_holder = VBoxContainer.new()
+	_a_bottom_left_holder = HBoxContainer.new()
 	_a_bottom_left_holder.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_a_bottom_left_holder.offset_left = 12
-	_a_bottom_left_holder.offset_right = 460
-	_a_bottom_left_holder.offset_top = -124 if not phone_sim_mode else -100
+	_a_bottom_left_holder.offset_right = 520
+	_a_bottom_left_holder.offset_top = -104 if not phone_sim_mode else -60
 	_a_bottom_left_holder.offset_bottom = -54 if not phone_sim_mode else -10
-	_a_bottom_left_holder.add_theme_constant_override("separation", 6)
+	_a_bottom_left_holder.add_theme_constant_override("separation", 8)
 	_a_bottom_left_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_variant_root.add_child(_a_bottom_left_holder)
 
@@ -244,58 +263,57 @@ func _refresh_variant_a() -> void:
 	_clear_children(_a_drawer_holder)
 	_clear_children(_a_bottom_left_holder)
 
-	# 1. Slim Expedition Top Bar
+	# 1. Ship Diagnostics Top Bar (with Ship Artwork)
 	var top_panel := SIC.StarlightInkPanel.new()
 	_a_top_holder.add_child(top_panel)
 	var tb := HBoxContainer.new()
-	tb.add_theme_constant_override("separation", 10 if phone_sim_mode else 16)
+	tb.add_theme_constant_override("separation", 10 if phone_sim_mode else 14)
+	tb.alignment = BoxContainer.ALIGNMENT_CENTER
 	top_panel.add_child(tb)
 
+	tb.add_child(_make_ship_art(66 if phone_sim_mode else 82, 42 if phone_sim_mode else 50))
+
 	var ship := model.get_ship()
-	var ship_lbl := _make_label(
-		"%s%s" % [ship["name"], " [JURY-RIG]" if model.jury_rigged else ""],
-		"HeaderSlab",
-		_pal()["danger"] if model.jury_rigged else _pal()["primary"]
-	)
-	tb.add_child(ship_lbl)
+	var ship_col := VBoxContainer.new()
+	ship_col.add_theme_constant_override("separation", 2)
+	tb.add_child(ship_col)
+	ship_col.add_child(_make_label(String(ship["name"]), "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
+	if model.jury_rigged:
+		ship_col.add_child(_make_label("JURY-RIGGED", "MicroChrome", _pal()["danger"]))
+	else:
+		ship_col.add_child(_make_label("BAND %d · %.1f SU" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MicroChrome", _pal()["text_secondary"]))
 
 	tb.add_child(_make_telemetry_chip("JUMPS", "%d/%d" % [model.jumps_remaining, model.jumps_max], _pal()["danger"] if model.jumps_remaining <= 2 else _pal()["primary"]))
 	tb.add_child(_make_telemetry_chip("THREAT", "%d CYC" % model.threat_clock, _pal()["danger"] if model.threat_clock <= 2 else _pal()["secondary"]))
 	tb.add_child(_make_telemetry_chip("CARGO", "%d/%d WU" % [model.cargo_used, model.cargo_max], _pal()["text_primary"]))
 	if not phone_sim_mode:
 		tb.add_child(_make_telemetry_chip("INTEL", str(model.intel_banked), _pal()["buff"]))
-		tb.add_child(_make_telemetry_chip("SQUAD", "%d%% HP" % model.squad_hp_pct, _pal()["text_primary"]))
+		tb.add_child(_make_telemetry_chip("HP", "%d%%" % model.squad_hp_pct, _pal()["text_primary"]))
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tb.add_child(spacer)
 
-	var rest_btn := _make_cta("REST (1C)", false, 40 if phone_sim_mode else 48)
-	rest_btn.pressed.connect(func() -> void: model.field_rest())
-	tb.add_child(rest_btn)
+	if _can_rest_here():
+		var rest_btn := _make_cta(_rest_label(), false, 44 if phone_sim_mode else 48)
+		rest_btn.pressed.connect(func() -> void: model.field_rest())
+		tb.add_child(rest_btn)
 
 	var is_safe := model.is_node_safe_exit(model.current_node_id)
-	var ext_btn := _make_cta("EXTRACT" if is_safe else "ABORT", is_safe, 40 if phone_sim_mode else 48)
+	var ext_btn := _make_cta("EXTRACT" if is_safe else "ABORT -50%", is_safe, 44 if phone_sim_mode else 48)
 	ext_btn.pressed.connect(func() -> void: model.extract_or_abort())
 	tb.add_child(ext_btn)
 
-	# 2. Bottom-left Zoom controls + Capabilities Strip + Event Ticker
-	var tools_row := HBoxContainer.new()
-	tools_row.add_theme_constant_override("separation", 6)
-	_a_bottom_left_holder.add_child(tools_row)
-	tools_row.add_child(_make_zoom_cluster())
-	tools_row.add_child(_make_capabilities_strip())
-
-	var log_lbl := _make_label(model.last_event_log, "MicroChrome", _pal()["text_secondary"])
-	log_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_a_bottom_left_holder.add_child(log_lbl)
+	# 2. Bottom-left Zoom controls + Capabilities Strip (no verbose event text!)
+	_a_bottom_left_holder.add_child(_make_zoom_cluster())
+	_a_bottom_left_holder.add_child(_make_capabilities_strip())
 
 	# 3. Right-side POI Inspector Drawer (only shown when a POI is selected)
 	if model.selected_node_id.is_empty():
 		_canvas.safe_focus_margin_right = 0.0
 		return
 
-	_canvas.safe_focus_margin_right = 270.0 if phone_sim_mode else 340.0
+	_canvas.safe_focus_margin_right = 250.0 if phone_sim_mode else 310.0
 	var drawer := SIC.StarlightInkPanel.new()
 	_a_drawer_holder.add_child(drawer)
 
@@ -306,31 +324,29 @@ func _refresh_variant_a() -> void:
 
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 10)
 	scroll.add_child(vb)
 
 	var n: Dictionary = model.nodes[model.selected_node_id]
 	var head := HBoxContainer.new()
 	vb.add_child(head)
-	var title := _make_label(String(n["name"]), "HeaderSlab", _pal()["text_primary"])
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var title := _make_wrapped_label(String(n["name"]), "HeaderSlab", _pal()["text_primary"])
 	head.add_child(title)
 	var close_b := _make_small_btn("✕")
 	close_b.pressed.connect(func() -> void: model.select_node(""))
 	head.add_child(close_b)
 
-	var meta_txt := "%s · DANGER %d · %.1f SU away" % [
+	var danger_pips := ""
+	for _i in range(int(n["danger"])):
+		danger_pips += "▪"
+	var meta_txt := "%s · %.1f SU%s" % [
 		String(n["category"]).to_upper(),
-		int(n["danger"]),
 		model.distance_su(model.current_node_id, model.selected_node_id),
+		(" · " + danger_pips) if not danger_pips.is_empty() else "",
 	]
 	vb.add_child(_make_label(meta_txt, "MonoTelemetry", _pal()["secondary"]))
 
-	var desc := _make_wrapped_label(String(n["desc"]), "BodySans", _pal()["text_secondary"])
-	vb.add_child(desc)
-
-	_append_route_details_box(vb, n)
+	_append_compact_route_box(vb, n)
 
 
 # ==============================================================================
@@ -343,8 +359,8 @@ var _b_dock_holder: Control
 func _build_variant_b_skeleton() -> void:
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas.show_diegetic_halo = true
-	_canvas.safe_focus_margin_top = 48.0
-	_canvas.safe_focus_margin_bottom = 148.0 if not phone_sim_mode else 124.0
+	_canvas.safe_focus_margin_top = 66.0
+	_canvas.safe_focus_margin_bottom = 132.0 if not phone_sim_mode else 108.0
 	_canvas.safe_focus_margin_right = 0.0
 	_variant_root.add_child(_canvas)
 
@@ -358,7 +374,7 @@ func _build_variant_b_skeleton() -> void:
 	_b_tr_holder = HBoxContainer.new()
 	_b_tr_holder.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_b_tr_holder.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_b_tr_holder.offset_left = -460
+	_b_tr_holder.offset_left = -480
 	_b_tr_holder.offset_right = -12
 	_b_tr_holder.offset_top = 10
 	_b_tr_holder.alignment = BoxContainer.ALIGNMENT_END
@@ -369,7 +385,7 @@ func _build_variant_b_skeleton() -> void:
 	_b_dock_holder.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_b_dock_holder.offset_left = 12
 	_b_dock_holder.offset_right = -12
-	_b_dock_holder.offset_top = -146 if not phone_sim_mode else -118
+	_b_dock_holder.offset_top = -128 if not phone_sim_mode else -102
 	_b_dock_holder.offset_bottom = -52 if not phone_sim_mode else -10
 	_variant_root.add_child(_b_dock_holder)
 
@@ -379,108 +395,131 @@ func _refresh_variant_b() -> void:
 	_clear_children(_b_tr_holder)
 	_clear_children(_b_dock_holder)
 
-	# Lightweight corner HUD chips (leaves ~75% of sky completely clear!)
+	# Top-left: Ship Artwork + Compact Diagnostics Card
 	var ship := model.get_ship()
-	_b_tl_holder.add_child(_make_floating_chip(
-		"%s · %d/%d JMP · %d CYC%s" % [
-			ship["name"], model.jumps_remaining, model.jumps_max, model.threat_clock,
-			" · JURY-RIG" if model.jury_rigged else ""
-		],
-		_pal()["danger"] if (model.jury_rigged or model.jumps_remaining <= 2) else _pal()["primary"]
-	))
+	var diag_panel := PanelContainer.new()
+	var d_sb := StyleBoxFlat.new()
+	d_sb.bg_color = Color(0.055, 0.051, 0.070, 0.92)
+	var border_c: Color = _pal()["danger"] if (model.jury_rigged or model.jumps_remaining <= 2) else _pal()["primary"]
+	d_sb.border_color = Color(border_c.r, border_c.g, border_c.b, 0.72)
+	d_sb.set_border_width_all(1)
+	d_sb.set_corner_radius_all(4)
+	d_sb.content_margin_left = 8
+	d_sb.content_margin_right = 10
+	d_sb.content_margin_top = 6
+	d_sb.content_margin_bottom = 6
+	diag_panel.add_theme_stylebox_override("panel", d_sb)
+	_b_tl_holder.add_child(diag_panel)
 
-	_b_tr_holder.add_child(_make_floating_chip(
-		"%d/%d WU · %d INT" % [model.cargo_used, model.cargo_max, model.intel_banked],
-		_pal()["text_primary"]
-	))
+	var diag_hb := HBoxContainer.new()
+	diag_hb.add_theme_constant_override("separation", 10)
+	diag_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	diag_panel.add_child(diag_hb)
+
+	diag_hb.add_child(_make_ship_art(62 if phone_sim_mode else 76, 38 if phone_sim_mode else 46))
+
+	var diag_vb := VBoxContainer.new()
+	diag_vb.add_theme_constant_override("separation", 2)
+	diag_hb.add_child(diag_vb)
+
+	var top_line := "%s%s" % [ship["name"], " · JURY-RIG" if model.jury_rigged else ""]
+	diag_vb.add_child(_make_label(top_line, "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
+	var stat_line := "%d/%d JMP · %d CYC · %d/%d WU · %d%% HP" % [
+		model.jumps_remaining, model.jumps_max, model.threat_clock,
+		model.cargo_used, model.cargo_max, model.squad_hp_pct
+	]
+	diag_vb.add_child(_make_label(stat_line, "MonoTelemetry", _pal()["text_primary"]))
+
+	# Top-right: Zoom + contextual REST + EXTRACT / ABORT
 	_b_tr_holder.add_child(_make_zoom_cluster())
+	if _can_rest_here():
+		var rest_btn := _make_cta("REST", false, 48)
+		rest_btn.pressed.connect(func() -> void: model.field_rest())
+		_b_tr_holder.add_child(rest_btn)
 	var is_safe := model.is_node_safe_exit(model.current_node_id)
-	var ext_btn := _make_cta("EXTRACT" if is_safe else "ABORT", is_safe, 44)
+	var ext_btn := _make_cta("EXTRACT" if is_safe else "ABORT -50%", is_safe, 48)
 	ext_btn.pressed.connect(func() -> void: model.extract_or_abort())
 	_b_tr_holder.add_child(ext_btn)
 
-	# Bottom Thumb-Arc Command Deck
+	# Bottom Thumb-Arc Command Deck (lean & self-evident)
 	var deck := SIC.StarlightInkPanel.new()
 	_b_dock_holder.add_child(deck)
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
+	hb.add_theme_constant_override("separation", 10)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	deck.add_child(hb)
 
-	# LEFT THUMB ZONE: Target Stepper + Long-Jump Toggle + Rest
-	var left_thumb := HBoxContainer.new()
-	left_thumb.add_theme_constant_override("separation", 6)
-	hb.add_child(left_thumb)
-
-	var prev_poi := _make_cta("◀ POI", false, 48)
+	# LEFT THUMB: POI stepper + contextual Long-Jump mode switch
+	var prev_poi := _make_cta("◀", false, 48)
 	prev_poi.pressed.connect(func() -> void: _step_visible_poi(-1))
-	left_thumb.add_child(prev_poi)
+	hb.add_child(prev_poi)
 
-	var next_poi := _make_cta("POI ▶", false, 48)
+	var next_poi := _make_cta("▶", false, 48)
 	next_poi.pressed.connect(func() -> void: _step_visible_poi(1))
-	left_thumb.add_child(next_poi)
+	hb.add_child(next_poi)
 
 	if model.get_effective_long_jump_su() > 0.0:
-		var lj_btn := _make_cta("LJ: ON" if model.allow_long_jump_routing else "LJ: OFF", model.allow_long_jump_routing, 48)
+		var lj_btn := _make_cta("LONG-JUMP", model.allow_long_jump_routing, 48)
 		lj_btn.pressed.connect(func() -> void: model.set_allow_long_jump_routing(not model.allow_long_jump_routing))
-		left_thumb.add_child(lj_btn)
+		hb.add_child(lj_btn)
 
-	var rest_btn := _make_cta("REST", false, 48)
-	rest_btn.pressed.connect(func() -> void: model.field_rest())
-	left_thumb.add_child(rest_btn)
-
-	# CENTER TELEMETRY SUMMARY
+	# CENTER: Clean target readout (no verbose prose!)
 	var mid := VBoxContainer.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid.add_theme_constant_override("separation", 2)
 	hb.add_child(mid)
 
-	if model.selected_node_id.is_empty() or model.selected_node_id == model.current_node_id:
+	var has_target := (not model.selected_node_id.is_empty() and model.selected_node_id != model.current_node_id)
+	if not has_target:
 		var cur: Dictionary = model.nodes[model.current_node_id]
-		mid.add_child(_make_label("AT: %s (Band %d · %.1f SU)" % [cur["name"], model.get_effective_scanner_band(), model.get_effective_scanner_su()], "HeaderSlab", _pal()["primary"]))
-		var sub := _make_label(model.last_event_log, "MicroChrome", _pal()["text_secondary"])
-		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		mid.add_child(sub)
+		var tag := "SAFE EXIT" if model.is_node_safe_exit(model.current_node_id) else String(cur["category"]).to_upper()
+		mid.add_child(_make_label(String(cur["name"]), "HeaderSlab", _pal()["primary"]))
+		mid.add_child(_make_label("%s · BAND %d (%.1f SU)" % [tag, model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MonoTelemetry", _pal()["text_secondary"]))
 	else:
 		var n: Dictionary = model.nodes[model.selected_node_id]
 		var r := model.preview_route
-		var headline := "%s  [%s]" % [n["name"], String(n["category"]).to_upper()]
-		mid.add_child(_make_label(headline, "HeaderSlab", _pal()["text_primary"]))
+		mid.add_child(_make_label(String(n["name"]), "HeaderSlab", _pal()["text_primary"]))
 		if bool(r.get("hard_locked", false)):
-			mid.add_child(_make_label(String(r["reason"]), "MicroChrome", _pal()["danger"]))
+			var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["name"]
+			mid.add_child(_make_label("LOCKED · %s" % cap_name.to_upper(), "MonoTelemetry", _pal()["danger"]))
 		elif bool(r.get("reachable", false)):
-			var hops: Array = r["hops"]
-			var summary := "%d hop(s) · -%d Jumps · -%d Cycles · Threat→%dC" % [
-				hops.size(), int(r["total_jumps"]), int(r["total_cycles"]), maxi(0, int(r["threat_after"]))
+			var tags: Array[String] = [
+				"-%dJ" % int(r["total_jumps"]),
+				"-%dC" % int(r["total_cycles"]),
 			]
+			if bool(r.get("uses_long_jump", false)):
+				tags.append("LONG-JUMP")
+			for h_sit in (r["hazards"] as Array):
+				tags.append("⚠ " + String(h_sit).to_upper())
 			if bool(r.get("point_of_no_return", false)):
-				summary = "⚠ POINT OF NO RETURN! " + summary
-			elif not (r["hazards"] as Array).is_empty():
-				summary += " · ⚠ " + ", ".join(r["hazards"])
+				tags.append("⚠ NO RETURN")
 			var col: Color = _pal()["danger"] if (bool(r.get("point_of_no_return", false)) or not bool(r["can_afford"])) else (_pal()["secondary"] if not (r["hazards"] as Array).is_empty() else _pal()["primary"])
-			var s_lbl := _make_label(summary, "MonoTelemetry", col)
-			s_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			mid.add_child(s_lbl)
-		else:
-			mid.add_child(_make_label(String(r.get("reason", "Unreachable")), "MicroChrome", _pal()["danger"]))
+			mid.add_child(_make_label(" · ".join(tags), "MonoTelemetry", col))
 
-	# RIGHT THUMB ZONE: Oversized primary commit CTA
-	var r := model.preview_route
-	var can_jump := (not model.selected_node_id.is_empty() and bool(r.get("reachable", false)) and bool(r.get("can_afford", false)))
-	var cta_txt := "ENGAGE JUMP"
-	if can_jump and (r["hops"] as Array).size() > 1:
-		cta_txt = "STEP 1/%d (-%dJ)" % [(r["hops"] as Array).size(), int(r["hops"][0]["jumps"])]
-	elif can_jump:
-		cta_txt = "ENGAGE (-%dJ)" % int(r["hops"][0]["jumps"])
-	elif model.is_node_hard_locked(model.selected_node_id) if not model.selected_node_id.is_empty() else false:
-		cta_txt = "HARD LOCKED"
-	var commit := _make_cta(cta_txt, can_jump, 56)
-	commit.disabled = not can_jump
-	commit.custom_minimum_size.x = 156 if phone_sim_mode else 190
-	commit.pressed.connect(func() -> void:
-		if model.execute_next_hop() and _canvas != null:
-			_canvas.focus_node(model.current_node_id, false)
-	)
-	hb.add_child(commit)
+	# RIGHT THUMB: Contextual Jump CTA (hidden if no target or Hard-Locked!)
+	if has_target:
+		var r := model.preview_route
+		if bool(r.get("reachable", false)):
+			var can_afford := bool(r["can_afford"])
+			var hops: Array = r["hops"]
+			var first_hop: Dictionary = hops[0]
+			var cta_txt := ""
+			if not can_afford:
+				cta_txt = "NEED %d JMP" % int(r["total_jumps"])
+			elif hops.size() > 1:
+				cta_txt = "HOP 1/%d (-%dJ)" % [hops.size(), int(first_hop["jumps"])]
+			elif bool(first_hop["is_long_jump"]):
+				cta_txt = "LONG-JUMP (-2J)"
+			else:
+				cta_txt = "JUMP (-1J)"
+			var commit := _make_cta(cta_txt, can_afford, 52)
+			commit.disabled = not can_afford
+			commit.custom_minimum_size.x = 148 if phone_sim_mode else 182
+			commit.pressed.connect(func() -> void:
+				if model.execute_next_hop() and _canvas != null:
+					_canvas.focus_node(model.current_node_id, false)
+			)
+			hb.add_child(commit)
 
 
 func _step_visible_poi(dir: int) -> void:
@@ -515,7 +554,7 @@ func _build_variant_c_skeleton() -> void:
 	_variant_root.add_child(outer)
 
 	_c_top_holder = Control.new()
-	_c_top_holder.custom_minimum_size = Vector2(0, 52 if phone_sim_mode else 60)
+	_c_top_holder.custom_minimum_size = Vector2(0, 62 if phone_sim_mode else 72)
 	outer.add_child(_c_top_holder)
 
 	var split := HBoxContainer.new()
@@ -524,7 +563,7 @@ func _build_variant_c_skeleton() -> void:
 	outer.add_child(split)
 
 	_c_roster_holder = MarginContainer.new()
-	_c_roster_holder.custom_minimum_size = Vector2(276 if phone_sim_mode else 375, 0)
+	_c_roster_holder.custom_minimum_size = Vector2(268 if phone_sim_mode else 356, 0)
 	_c_roster_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_child(_c_roster_holder)
 
@@ -568,27 +607,42 @@ func _refresh_variant_c() -> void:
 	_clear_children(_c_roster_holder)
 	_clear_children(_c_map_overlay_holder)
 
-	# Compact top telemetry strip
+	# Ship Artwork + Diagnostics Top Strip
 	var top_panel := SIC.StarlightInkPanel.new()
 	top_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_c_top_holder.add_child(top_panel)
 	var tb := HBoxContainer.new()
-	tb.add_theme_constant_override("separation", 10)
+	tb.add_theme_constant_override("separation", 10 if phone_sim_mode else 14)
+	tb.alignment = BoxContainer.ALIGNMENT_CENTER
 	top_panel.add_child(tb)
 
+	tb.add_child(_make_ship_art(62 if phone_sim_mode else 78, 38 if phone_sim_mode else 46))
+
 	var ship := model.get_ship()
-	tb.add_child(_make_label("RADAR · %s%s" % [ship["name"], " [JURY]" if model.jury_rigged else ""], "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
+	var ship_col := VBoxContainer.new()
+	ship_col.add_theme_constant_override("separation", 1)
+	tb.add_child(ship_col)
+	ship_col.add_child(_make_label(String(ship["name"]), "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
+	ship_col.add_child(_make_label("JURY-RIGGED" if model.jury_rigged else ("BAND %d · %.1f SU" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()]), "MicroChrome", _pal()["danger"] if model.jury_rigged else _pal()["text_secondary"]))
+
 	tb.add_child(_make_telemetry_chip("JMP", "%d/%d" % [model.jumps_remaining, model.jumps_max], _pal()["danger"] if model.jumps_remaining <= 2 else _pal()["primary"]))
-	tb.add_child(_make_telemetry_chip("THREAT", "%dC" % model.threat_clock, _pal()["secondary"]))
+	tb.add_child(_make_telemetry_chip("THREAT", "%dC" % model.threat_clock, _pal()["danger"] if model.threat_clock <= 2 else _pal()["secondary"]))
 	tb.add_child(_make_telemetry_chip("CARGO", "%d/%d" % [model.cargo_used, model.cargo_max], _pal()["text_primary"]))
+	if not phone_sim_mode:
+		tb.add_child(_make_telemetry_chip("INT", str(model.intel_banked), _pal()["buff"]))
+		tb.add_child(_make_telemetry_chip("HP", "%d%%" % model.squad_hp_pct, _pal()["text_primary"]))
+
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tb.add_child(sp)
-	var rest_b := _make_cta("REST", false, 40)
-	rest_b.pressed.connect(func() -> void: model.field_rest())
-	tb.add_child(rest_b)
+
+	if _can_rest_here():
+		var rest_b := _make_cta("REST", false, 44)
+		rest_b.pressed.connect(func() -> void: model.field_rest())
+		tb.add_child(rest_b)
+
 	var is_safe := model.is_node_safe_exit(model.current_node_id)
-	var ext_b := _make_cta("EXTRACT" if is_safe else "ABORT", is_safe, 40)
+	var ext_b := _make_cta("EXTRACT" if is_safe else "ABORT -50%", is_safe, 44)
 	ext_b.pressed.connect(func() -> void: model.extract_or_abort())
 	tb.add_child(ext_b)
 
@@ -599,8 +653,6 @@ func _refresh_variant_c() -> void:
 	rv.add_theme_constant_override("separation", 6)
 	roster_panel.add_child(rv)
 
-	rv.add_child(_make_label("SENSOR CONTACTS (Band %d · %.1f SU)" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MonoTelemetry", _pal()["primary"]))
-
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -608,46 +660,37 @@ func _refresh_variant_c() -> void:
 
 	var list_box := VBoxContainer.new()
 	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_box.add_theme_constant_override("separation", 4)
+	list_box.add_theme_constant_override("separation", 5)
 	scroll.add_child(list_box)
 
 	var groups := model.get_classified_contacts()
-	_add_contact_group(list_box, "IN RANGE (1-HOP LANES)", groups["direct"], _pal()["primary"])
-	_add_contact_group(list_box, "CROSS-VOID LONG-JUMP (2J)", groups["long_jump"], _pal()["secondary"])
-	_add_contact_group(list_box, "MULTI-HOP CHARTED", groups["multi_hop"], _pal()["text_primary"])
-	_add_contact_group(list_box, "HARD-LOCKED / BLOCKED", groups["locked"], _pal()["danger"])
+	_add_contact_group(list_box, "1-HOP LANES", groups["direct"], _pal()["primary"])
+	_add_contact_group(list_box, "LONG-JUMP (2J)", groups["long_jump"], _pal()["secondary"])
+	_add_contact_group(list_box, "MULTI-HOP", groups["multi_hop"], _pal()["text_primary"])
+	_add_contact_group(list_box, "LOCKED", groups["locked"], _pal()["danger"])
 
-	# Pinned Roster Footer Commit Area
-	var footer := VBoxContainer.new()
-	footer.add_theme_constant_override("separation", 4)
-	rv.add_child(footer)
-
+	# Contextual Roster Footer (only rendered when a selected target has status/action)
 	var r := model.preview_route
-	if not model.selected_node_id.is_empty() and bool(r.get("point_of_no_return", false)):
-		var ponr := _make_label("⚠ " + String(r["ponr_reason"]), "MicroChrome", _pal()["danger"])
-		ponr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		footer.add_child(ponr)
-	elif not model.selected_node_id.is_empty() and bool(r.get("hard_locked", false)):
-		var lock := _make_label(String(r["reason"]), "MicroChrome", _pal()["danger"])
-		lock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		footer.add_child(lock)
-	else:
-		var ev := _make_label(model.last_event_log, "MicroChrome", _pal()["text_secondary"])
-		ev.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		footer.add_child(ev)
+	var has_target := (not model.selected_node_id.is_empty() and model.selected_node_id != model.current_node_id)
+	if has_target:
+		if bool(r.get("point_of_no_return", false)):
+			rv.add_child(_make_alert_box("⚠ NO SAFE RETURN", _pal()["danger"]))
+		elif bool(r.get("hard_locked", false)):
+			var cap_name: String = PrototypeStarMapModel.CAPABILITIES[model.nodes[model.selected_node_id]["hard_lock"]]["name"]
+			rv.add_child(_make_alert_box("LOCKED · %s" % cap_name.to_upper(), _pal()["danger"]))
 
-	var can_jump := (not model.selected_node_id.is_empty() and bool(r.get("reachable", false)) and bool(r.get("can_afford", false)))
-	var btn_lbl := "SELECT CONTACT"
-	if can_jump:
-		var target_name: String = model.nodes[r["hops"][0]["to"]]["name"]
-		btn_lbl = "JUMP → %s (-%dJ · -%dC)" % [target_name, int(r["hops"][0]["jumps"]), int(r["hops"][0]["cycles"])]
-	var commit := _make_cta(btn_lbl, can_jump, 48)
-	commit.disabled = not can_jump
-	commit.pressed.connect(func() -> void:
-		if model.execute_next_hop() and _canvas != null:
-			_canvas.focus_node(model.current_node_id, false)
-	)
-	footer.add_child(commit)
+		if bool(r.get("reachable", false)):
+			var can_afford := bool(r["can_afford"])
+			var first_hop: Dictionary = r["hops"][0]
+			var target_name: String = model.nodes[first_hop["to"]]["name"]
+			var btn_lbl := ("NEED %d JMP" % int(r["total_jumps"])) if not can_afford else ("JUMP → %s (-%dJ)" % [target_name, int(first_hop["jumps"])])
+			var commit := _make_cta(btn_lbl, can_afford, 48)
+			commit.disabled = not can_afford
+			commit.pressed.connect(func() -> void:
+				if model.execute_next_hop() and _canvas != null:
+					_canvas.focus_node(model.current_node_id, false)
+			)
+			rv.add_child(commit)
 
 	# Map pane corner zoom cluster
 	_c_map_overlay_holder.add_child(_make_zoom_cluster())
@@ -671,11 +714,11 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 		elif bool(route.get("reachable", false)):
 			badge = "%dJ·%dC" % [int(route["total_jumps"]), int(route["total_cycles"])]
 			if bool(route.get("point_of_no_return", false)):
-				badge += " ⚠PONR"
+				badge += " ⚠"
 			elif haz:
 				badge += " ⚠"
 		else:
-			badge = "BLOCKED"
+			badge = "—"
 
 		var row_btn := Button.new()
 		row_btn.custom_minimum_size = Vector2(0, 48)
@@ -711,7 +754,7 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 
 
 # ==============================================================================
-# SHARED ROUTE DETAILS + HELPER BUILDERS
+# COMPACT ROUTE TELEMETRY + HELPER BUILDERS (ZERO VERBOSE PROSE)
 # ==============================================================================
 func _rebuild_variant_chrome_only() -> void:
 	if _variant_root == null:
@@ -725,59 +768,64 @@ func _rebuild_variant_chrome_only() -> void:
 			_refresh_variant_c()
 
 
-func _append_route_details_box(vb: VBoxContainer, n: Dictionary) -> void:
+func _append_compact_route_box(vb: VBoxContainer, n: Dictionary) -> void:
 	var nid: String = n["id"]
 	if nid == model.current_node_id:
-		vb.add_child(_make_label("CURRENT POSITION", "MonoTelemetry", _pal()["buff"]))
+		if model.is_node_safe_exit(nid):
+			vb.add_child(_make_alert_box("SAFE EXIT · 100% HAUL", _pal()["buff"]))
 		return
 
 	var r := model.preview_route
-	# Capability / Hazard banners
+	# Compact Capability / Hazard tags only
 	if not String(n["hard_lock"]).is_empty():
 		var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["name"]
 		var unlocked := model.has_capability(n["hard_lock"])
 		vb.add_child(_make_alert_box(
-			("✓ CAPABILITY MET: %s" % cap_name) if unlocked else ("LOCKED — Missing %s" % cap_name),
+			("✓ %s" % cap_name.to_upper()) if unlocked else ("LOCKED · %s" % cap_name.to_upper()),
 			_pal()["buff"] if unlocked else _pal()["danger"]
 		))
 	if not String(n["soft_hazard"]).is_empty():
-		var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["soft_hazard"]]["name"]
 		var active := model.is_node_soft_hazard_active(nid)
+		var cap_short: String = PrototypeStarMapModel.CAPABILITIES[n["soft_hazard"]]["short"]
 		vb.add_child(_make_alert_box(
-			("⚠ HAZARD: %s (+1 Cycle & Combat Situation; countered by %s)" % [n["hazard_situation"], cap_name]) if active else ("✓ HAZARD COUNTERED (%s)" % cap_name),
+			("⚠ %s · +1 CYC" % String(n["hazard_situation"]).to_upper()) if active else ("✓ SHIELDED (%s)" % cap_short),
 			_pal()["secondary"] if active else _pal()["buff"]
 		))
 
 	if not bool(r.get("reachable", false)):
-		vb.add_child(_make_wrapped_label(String(r.get("reason", "Unreachable")), "MicroChrome", _pal()["danger"]))
-		var dis := _make_cta("CANNOT PLOT JUMP", false, 48)
-		dis.disabled = true
-		vb.add_child(dis)
-		return
+		return # Hide Jump CTA entirely when Hard-Locked or unreachable
 
-	# Multi-hop ledger
+	# Compact hop chain + cost strip
 	var hops: Array = r["hops"]
-	vb.add_child(_make_wrapped_label("ROUTE PREVIEW (%d HOP%s)" % [hops.size(), "S" if hops.size() > 1 else ""], "MonoTelemetry", _pal()["primary"]))
-	for i in range(hops.size()):
-		var h: Dictionary = hops[i]
-		var dest_name: String = model.nodes[h["to"]]["name"]
-		var kind := "LONG-JUMP" if bool(h["is_long_jump"]) else "Lane"
-		var haz_txt := " ⚠ %s" % String(h["hazard_situation"]) if bool(h["hazard_uncountered"]) else ""
-		var line := "%d. %s → %s (-%dJ, -%dC)%s" % [i + 1, kind, dest_name, int(h["jumps"]), int(h["cycles"]), haz_txt]
-		vb.add_child(_make_wrapped_label(line, "MicroChrome", _pal()["secondary"] if bool(h["is_long_jump"]) or bool(h["hazard_uncountered"]) else _pal()["text_primary"]))
+	if hops.size() > 1:
+		var chain_names: Array[String] = []
+		for h in hops:
+			chain_names.append(String(model.nodes[h["to"]]["name"]))
+		vb.add_child(_make_wrapped_label("→ " + " → ".join(chain_names), "MicroChrome", _pal()["text_secondary"]))
 
-	var totals := "TOTAL: -%d Jumps (%d left) · -%d Cycles (Threat → %dC)" % [
-		int(r["total_jumps"]), int(r["jumps_after"]), int(r["total_cycles"]), maxi(0, int(r["threat_after"]))
-	]
-	vb.add_child(_make_wrapped_label(totals, "MonoTelemetry", _pal()["primary"] if bool(r["can_afford"]) else _pal()["danger"]))
+	var cost_row := HBoxContainer.new()
+	cost_row.add_theme_constant_override("separation", 8)
+	vb.add_child(cost_row)
+	cost_row.add_child(_make_floating_chip("-%d JMP (→%d)" % [int(r["total_jumps"]), int(r["jumps_after"])], _pal()["primary"] if bool(r["can_afford"]) else _pal()["danger"]))
+	cost_row.add_child(_make_floating_chip("-%d CYC (→%d)" % [int(r["total_cycles"]), maxi(0, int(r["threat_after"]))], _pal()["secondary"]))
 
 	if bool(r.get("triggers_distress", false)):
-		vb.add_child(_make_alert_box("⚠ THREAT CLOCK DISTRESS will trigger en route (Return or Hold Course).", _pal()["secondary"]))
+		vb.add_child(_make_alert_box("⚠ THREAT DISTRESS", _pal()["secondary"]))
 	if bool(r.get("point_of_no_return", false)):
-		vb.add_child(_make_alert_box("⚠ POINT OF NO RETURN: " + String(r["ponr_reason"]), _pal()["danger"]))
+		vb.add_child(_make_alert_box("⚠ NO SAFE RETURN", _pal()["danger"]))
 
 	var can_afford := bool(r["can_afford"])
-	var cta_label := "PLOT JUMP (-%dJ)" % int(hops[0]["jumps"]) if hops.size() == 1 else "EXECUTE HOP 1/%d (-%dJ)" % [hops.size(), int(hops[0]["jumps"])]
+	var first_hop: Dictionary = hops[0]
+	var cta_label := ""
+	if not can_afford:
+		cta_label = "NEED %d JMP" % int(r["total_jumps"])
+	elif hops.size() > 1:
+		cta_label = "HOP 1/%d (-%dJ)" % [hops.size(), int(first_hop["jumps"])]
+	elif bool(first_hop["is_long_jump"]):
+		cta_label = "LONG-JUMP (-2J)"
+	else:
+		cta_label = "JUMP (-1J)"
+
 	var plot_btn := _make_cta(cta_label, can_afford, 48)
 	plot_btn.disabled = not can_afford
 	plot_btn.pressed.connect(func() -> void:
@@ -806,10 +854,10 @@ func _make_capabilities_strip() -> HBoxContainer:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 4)
 	for cap_id in PrototypeStarMapModel.CAPABILITIES.keys():
+		if not model.has_capability(cap_id):
+			continue
 		var info: Dictionary = PrototypeStarMapModel.CAPABILITIES[cap_id]
-		var owned := model.has_capability(cap_id)
-		var txt := "%s %s" % ["✓" if owned else "·", info["short"]]
-		hb.add_child(_make_floating_chip(txt, _pal()["buff"] if owned else Color(0.55, 0.52, 0.56, 0.7)))
+		hb.add_child(_make_floating_chip("✓ " + String(info["short"]), _pal()["buff"]))
 	return hb
 
 
@@ -846,10 +894,10 @@ func _make_alert_box(txt: String, col: Color) -> PanelContainer:
 	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
 	p.add_theme_stylebox_override("panel", sb)
-	var lbl := _make_wrapped_label(txt, "MicroChrome", col)
+	var lbl := _make_wrapped_label(txt, "MonoTelemetry", col)
 	p.add_child(lbl)
 	return p
 

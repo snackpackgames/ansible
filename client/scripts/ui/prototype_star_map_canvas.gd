@@ -545,15 +545,15 @@ func _draw_poi_node(
 	# Current ship indicator badge above node
 	if is_current:
 		var ship_y := sp.y - base_r - 14.0
+		var tag_col := col_danger if model.jury_rigged else col_primary
 		var tri := PackedVector2Array([
 			Vector2(sp.x, ship_y - 7),
 			Vector2(sp.x + 8, ship_y + 5),
 			Vector2(sp.x - 8, ship_y + 5),
 		])
-		draw_colored_polygon(tri, col_primary)
-		var tag_col := col_danger if model.jury_rigged else col_primary
-		var ship_tag := "YOU · JURY-RIGGED" if model.jury_rigged else "YOU"
-		draw_string(font_mono, Vector2(sp.x - 42, ship_y - 10), ship_tag, HORIZONTAL_ALIGNMENT_CENTER, 84, 10, tag_col)
+		draw_colored_polygon(tri, tag_col)
+		if model.jury_rigged:
+			draw_string(font_mono, Vector2(sp.x - 38, ship_y - 10), "JURY-RIG", HORIZONTAL_ALIGNMENT_CENTER, 76, 10, col_danger)
 
 	# Capability / Hazard corner badge
 	if is_locked:
