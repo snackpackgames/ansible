@@ -594,7 +594,9 @@ func _item_detail(id: String) -> Control:
 			var own := be.owned.has(part)
 			ph.add_child(InkKit.label(("✓  " if own else "•  ") + pit["name"], 14, InkKit.COL_MUTED if own else InkKit.COL_CREAM))
 			ph.add_child(InkKit.spacer())
-			if own:
+			if be.owned.has(id):
+				ph.add_child(InkKit.label("Owned", 13, InkKit.COL_MUTED))
+			elif own:
 				ph.add_child(InkKit.strike(MockStoreBackend.usd(be.price_of(pit))))
 				ph.add_child(InkKit.label("skipped", 13, InkKit.COL_MUTED))
 			else:
