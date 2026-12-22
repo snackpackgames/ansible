@@ -24,27 +24,27 @@ const SCANNER_BAND_SU: Dictionary = {
 const CAPABILITIES: Dictionary = {
 	"heavy_tow_winch": {
 		"name": "Heavy Tow Winch",
-		"short": "TOW",
+		"short": "Tow Winch",
 		"hard": true,
 	},
 	"signal_decoder": {
 		"name": "Signal Decoder",
-		"short": "DEC",
+		"short": "Decoder",
 		"hard": true,
 	},
 	"deep_core_drill": {
 		"name": "Deep Core Drill",
-		"short": "DRL",
+		"short": "Core Drill",
 		"hard": true,
 	},
 	"hazard_shielding": {
 		"name": "Hazard Shielding",
-		"short": "SHD",
+		"short": "Shielding",
 		"hard": false,
 	},
 	"grav_drive_stabilizer": {
 		"name": "Grav-Drive Stabilizer",
-		"short": "GRV",
+		"short": "Grav-Drive",
 		"hard": false,
 	},
 }

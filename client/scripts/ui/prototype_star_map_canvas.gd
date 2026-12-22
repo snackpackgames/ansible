@@ -422,17 +422,22 @@ func _draw_route_preview(route: Dictionary, col_primary: Color, col_secondary: C
 			draw_line(pa, pb, Color(line_col.r, line_col.g, line_col.b, 0.25), 9.0, true)
 			draw_line(pa, pb, line_col, 3.2, true)
 
-		# Hop cost pill badge
-		var badge := "%dJ·%dC" % [int(h["jumps"]), int(h["cycles"])]
-		if is_lj:
-			badge = "LJ " + badge
+		# Hop cost pill badge (full consistent terms, dynamically sized, offset slightly off line)
+		var j_num := int(h["jumps"])
+		var c_num := int(h["cycles"])
+		var badge := "%d %s · %d %s" % [
+			j_num, "Jump" if j_num == 1 else "Jumps",
+			c_num, "Cycle" if c_num == 1 else "Cycles",
+		]
 		if is_haz:
 			badge += " ⚠"
-		var pill_w := 56.0 + (22.0 if is_lj else 0.0) + (16.0 if is_haz else 0.0)
-		var pill_rect := Rect2(mid - Vector2(pill_w * 0.5, 11), Vector2(pill_w, 20))
+		var txt_sz := font_mono.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+		var pill_w := txt_sz.x + 12.0
+		var pill_center := mid + Vector2(0.0, 14.0 if is_lj else 0.0)
+		var pill_rect := Rect2(pill_center - Vector2(pill_w * 0.5, 9), Vector2(pill_w, 18))
 		draw_rect(pill_rect, Color(0.06, 0.06, 0.08, 0.94), true)
-		draw_rect(pill_rect, line_col, false, 1.3)
-		draw_string(font_mono, pill_rect.position + Vector2(6, 14), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, line_col)
+		draw_rect(pill_rect, line_col, false, 1.2)
+		draw_string(font_mono, pill_rect.position + Vector2(6, 13), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, line_col)
 
 
 func _draw_poi_node(
@@ -543,36 +548,47 @@ func _draw_poi_node(
 	else:
 		draw_string(font_body, sp + Vector2(-6, 5), glyph, HORIZONTAL_ALIGNMENT_CENTER, 12, 13, rim_col)
 
-	# Current ship indicator badge above node
+	# Current node indicator: downward-facing oscillating chevron pointing at the node
 	if is_current:
-		var ship_y := sp.y - base_r - 14.0
+		var bob := 0.0 if AccessibilitySettings.reduced_motion else sin(_time * 2.2) * 3.5
+		var tip_y := sp.y - base_r - 9.0 + bob
 		var tag_col := col_danger if model.jury_rigged else col_primary
-		var tri := PackedVector2Array([
-			Vector2(sp.x, ship_y - 7),
-			Vector2(sp.x + 8, ship_y + 5),
-			Vector2(sp.x - 8, ship_y + 5),
+		# Crisp downward-facing chevron polygon
+		var chevron := PackedVector2Array([
+			Vector2(sp.x - 9.5, tip_y - 10.5),
+			Vector2(sp.x, tip_y - 4.5),
+			Vector2(sp.x + 9.5, tip_y - 10.5),
+			Vector2(sp.x + 9.5, tip_y - 5.5),
+			Vector2(sp.x, tip_y + 1.0),
+			Vector2(sp.x - 9.5, tip_y - 5.5),
 		])
-		draw_colored_polygon(tri, tag_col)
+		draw_colored_polygon(chevron, tag_col)
 		if model.jury_rigged:
-			draw_string(font_mono, Vector2(sp.x - 38, ship_y - 10), "JURY-RIG", HORIZONTAL_ALIGNMENT_CENTER, 76, 10, col_danger)
+			var jr_sz := font_mono.get_string_size("Jury-Rigged", HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+			draw_string(font_mono, Vector2(sp.x - jr_sz.x * 0.5, tip_y - 15.0), "Jury-Rigged", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col_danger)
 
-	# Capability / Hazard corner badge
+	# Capability / Hazard corner badge (dynamically sized, consistent terminology)
 	if is_locked:
 		var cap_short: String = PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["short"]
-		var br := Rect2(sp + Vector2(base_r - 4, -base_r - 8), Vector2(36, 16))
+		var sz := font_mono.get_string_size(cap_short, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+		var br := Rect2(sp + Vector2(base_r - 2, -base_r - 9), Vector2(sz.x + 10.0, 16))
 		draw_rect(br, Color(0.18, 0.14, 0.16, 0.96), true)
 		draw_rect(br, col_danger, false, 1.2)
-		draw_string(font_mono, br.position + Vector2(4, 12), cap_short, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col_danger)
+		draw_string(font_mono, br.position + Vector2(5, 12), cap_short, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col_danger)
 	elif is_haz:
-		var hr := Rect2(sp + Vector2(base_r - 4, -base_r - 8), Vector2(42, 16))
+		var haz_badge := "⚠ +1 Cycle"
+		var sz := font_mono.get_string_size(haz_badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+		var hr := Rect2(sp + Vector2(base_r - 2, -base_r - 9), Vector2(sz.x + 10.0, 16))
 		draw_rect(hr, Color(0.20, 0.14, 0.05, 0.96), true)
 		draw_rect(hr, col_secondary, false, 1.2)
-		draw_string(font_mono, hr.position + Vector2(3, 12), "⚠+1C", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col_secondary)
+		draw_string(font_mono, hr.position + Vector2(5, 12), haz_badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col_secondary)
 	elif has_soft_countered:
-		var cr := Rect2(sp + Vector2(base_r - 4, -base_r - 8), Vector2(36, 16))
+		var shd_badge := "✓ Shielded"
+		var sz := font_mono.get_string_size(shd_badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
+		var cr := Rect2(sp + Vector2(base_r - 2, -base_r - 9), Vector2(sz.x + 10.0, 16))
 		draw_rect(cr, Color(0.06, 0.17, 0.12, 0.94), true)
 		draw_rect(cr, col_buff, false, 1.1)
-		draw_string(font_mono, cr.position + Vector2(4, 12), "✓SHD", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col_buff)
+		draw_string(font_mono, cr.position + Vector2(5, 12), shd_badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col_buff)
 
 	# Node label + Danger tier pips below node
 	var label_col := col_muted if is_locked else (col_text if (is_selected or is_current) else Color(col_text.r, col_text.g, col_text.b, 0.84))
@@ -597,31 +613,38 @@ func _draw_diegetic_halo(node_id: String, col_primary: Color, col_secondary: Col
 
 	if model.is_node_hard_locked(node_id):
 		var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["name"]
-		chips.append({"text": "LOCKED: " + cap_name, "col": col_danger})
+		chips.append({"text": "Locked: " + cap_name, "col": col_danger})
 	elif bool(route.get("reachable", false)):
-		chips.append({"text": "-%d JMP" % int(route["total_jumps"]), "col": col_primary if bool(route["can_afford"]) else col_danger})
-		chips.append({"text": "-%d CYC" % int(route["total_cycles"]), "col": col_text})
+		var tj := int(route["total_jumps"])
+		var tc := int(route["total_cycles"])
+		chips.append({"text": "%d %s" % [tj, "Jump" if tj == 1 else "Jumps"], "col": col_primary if bool(route["can_afford"]) else col_danger})
+		chips.append({"text": "%d %s" % [tc, "Cycle" if tc == 1 else "Cycles"], "col": col_text})
 		if bool(route.get("uses_long_jump", false)):
-			chips.append({"text": "LONG-JUMP", "col": col_secondary})
+			chips.append({"text": "Long-Jump", "col": col_secondary})
 		var hazs: Array = route.get("hazards", [])
 		if not hazs.is_empty():
 			chips.append({"text": "⚠ " + String(hazs[0]), "col": col_secondary})
 		if bool(route.get("point_of_no_return", false)):
-			chips.append({"text": "⚠ NO RETURN", "col": col_danger})
+			chips.append({"text": "⚠ No Safe Return", "col": col_danger})
 
 	var total_w := 0.0
+	var widths: Array[float] = []
 	for c in chips:
-		total_w += String(c["text"]).length() * 6.8 + 16.0
+		var w := font_mono.get_string_size(String(c["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 14.0
+		widths.append(w)
+		total_w += w + 4.0
+	total_w = maxf(0.0, total_w - 4.0)
 	var x := sp.x - total_w * 0.5
 	var y := sp.y - 46.0
-	for c in chips:
+	for idx in range(chips.size()):
+		var c: Dictionary = chips[idx]
 		var txt: String = c["text"]
 		var col: Color = c["col"]
-		var w := txt.length() * 6.8 + 12.0
+		var w: float = widths[idx]
 		var r := Rect2(Vector2(x, y), Vector2(w, 20.0))
 		draw_rect(r, Color(0.06, 0.06, 0.09, 0.95), true)
 		draw_rect(r, col, false, 1.3)
-		draw_string(font_mono, r.position + Vector2(6, 14), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+		draw_string(font_mono, r.position + Vector2(7, 14), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 		x += w + 4.0
 
 

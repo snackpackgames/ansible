@@ -201,9 +201,18 @@ func _can_rest_here() -> bool:
 	return bool(cur["is_waystation"]) or not bool(cur["rested"])
 
 
+func _fmt_cycles(n: int) -> String:
+	return "%d %s" % [n, "Cycle" if n == 1 else "Cycles"]
+
+
+func _fmt_jumps(n: int) -> String:
+	return "%d %s" % [n, "Jump" if n == 1 else "Jumps"]
+
+
 func _rest_label() -> String:
 	var cur: Dictionary = model.nodes[model.current_node_id]
-	return "REST +75% · 1C" if bool(cur["is_waystation"]) else "REST +35% · 1C"
+	var pct := "+75%" if bool(cur["is_waystation"]) else "+35%"
+	return "REST %s · 1 Cycle" % pct
 
 
 func _make_ship_art(w: float, h: float) -> PrototypeShipArtwork:
@@ -279,16 +288,16 @@ func _refresh_variant_a() -> void:
 	tb.add_child(ship_col)
 	ship_col.add_child(_make_label(String(ship["name"]), "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
 	if model.jury_rigged:
-		ship_col.add_child(_make_label("JURY-RIGGED", "MicroChrome", _pal()["danger"]))
+		ship_col.add_child(_make_label("Jury-Rigged", "MicroChrome", _pal()["danger"]))
 	else:
-		ship_col.add_child(_make_label("BAND %d · %.1f SU" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MicroChrome", _pal()["text_secondary"]))
+		ship_col.add_child(_make_label("Scanner Band %d · %.1f SU" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MicroChrome", _pal()["text_secondary"]))
 
 	tb.add_child(_make_telemetry_chip("JUMPS", "%d/%d" % [model.jumps_remaining, model.jumps_max], _pal()["danger"] if model.jumps_remaining <= 2 else _pal()["primary"]))
-	tb.add_child(_make_telemetry_chip("THREAT", "%d CYC" % model.threat_clock, _pal()["danger"] if model.threat_clock <= 2 else _pal()["secondary"]))
+	tb.add_child(_make_telemetry_chip("THREAT", _fmt_cycles(model.threat_clock), _pal()["danger"] if model.threat_clock <= 2 else _pal()["secondary"]))
 	tb.add_child(_make_telemetry_chip("CARGO", "%d/%d WU" % [model.cargo_used, model.cargo_max], _pal()["text_primary"]))
 	if not phone_sim_mode:
 		tb.add_child(_make_telemetry_chip("INTEL", str(model.intel_banked), _pal()["buff"]))
-		tb.add_child(_make_telemetry_chip("HP", "%d%%" % model.squad_hp_pct, _pal()["text_primary"]))
+		tb.add_child(_make_telemetry_chip("SQUAD HP", "%d%%" % model.squad_hp_pct, _pal()["text_primary"]))
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -422,18 +431,22 @@ func _refresh_variant_b() -> void:
 	diag_vb.add_theme_constant_override("separation", 2)
 	diag_hb.add_child(diag_vb)
 
-	var top_line := "%s%s" % [ship["name"], " · JURY-RIG" if model.jury_rigged else ""]
+	var top_line := "%s%s" % [ship["name"], " · Jury-Rigged" if model.jury_rigged else ""]
 	diag_vb.add_child(_make_label(top_line, "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
-	var stat_line := "%d/%d JMP · %d CYC · %d/%d WU · %d%% HP" % [
-		model.jumps_remaining, model.jumps_max, model.threat_clock,
-		model.cargo_used, model.cargo_max, model.squad_hp_pct
-	]
-	diag_vb.add_child(_make_label(stat_line, "MonoTelemetry", _pal()["text_primary"]))
+	if phone_sim_mode:
+		diag_vb.add_child(_make_label("%d/%d Jumps · %s" % [model.jumps_remaining, model.jumps_max, _fmt_cycles(model.threat_clock)], "MonoTelemetry", _pal()["text_primary"]))
+		diag_vb.add_child(_make_label("%d/%d WU · %d%% HP" % [model.cargo_used, model.cargo_max, model.squad_hp_pct], "MicroChrome", _pal()["text_secondary"]))
+	else:
+		var stat_line := "%d/%d Jumps · %s · %d/%d WU · %d%% HP" % [
+			model.jumps_remaining, model.jumps_max, _fmt_cycles(model.threat_clock),
+			model.cargo_used, model.cargo_max, model.squad_hp_pct
+		]
+		diag_vb.add_child(_make_label(stat_line, "MonoTelemetry", _pal()["text_primary"]))
 
 	# Top-right: Zoom + contextual REST + EXTRACT / ABORT
 	_b_tr_holder.add_child(_make_zoom_cluster())
 	if _can_rest_here():
-		var rest_btn := _make_cta("REST", false, 48)
+		var rest_btn := _make_cta("REST · 1 Cycle", false, 48)
 		rest_btn.pressed.connect(func() -> void: model.field_rest())
 		_b_tr_holder.add_child(rest_btn)
 	var is_safe := model.is_node_safe_exit(model.current_node_id)
@@ -472,27 +485,27 @@ func _refresh_variant_b() -> void:
 	var has_target := (not model.selected_node_id.is_empty() and model.selected_node_id != model.current_node_id)
 	if not has_target:
 		var cur: Dictionary = model.nodes[model.current_node_id]
-		var tag := "SAFE EXIT" if model.is_node_safe_exit(model.current_node_id) else String(cur["category"]).to_upper()
+		var tag := "Safe Exit" if model.is_node_safe_exit(model.current_node_id) else String(cur["category"]).capitalize()
 		mid.add_child(_make_label(String(cur["name"]), "HeaderSlab", _pal()["primary"]))
-		mid.add_child(_make_label("%s · BAND %d (%.1f SU)" % [tag, model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MonoTelemetry", _pal()["text_secondary"]))
+		mid.add_child(_make_label("%s · Scanner Band %d (%.1f SU)" % [tag, model.get_effective_scanner_band(), model.get_effective_scanner_su()], "MonoTelemetry", _pal()["text_secondary"]))
 	else:
 		var n: Dictionary = model.nodes[model.selected_node_id]
 		var r := model.preview_route
 		mid.add_child(_make_label(String(n["name"]), "HeaderSlab", _pal()["text_primary"]))
 		if bool(r.get("hard_locked", false)):
 			var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["name"]
-			mid.add_child(_make_label("LOCKED · %s" % cap_name.to_upper(), "MonoTelemetry", _pal()["danger"]))
+			mid.add_child(_make_label("Locked · %s" % cap_name, "MonoTelemetry", _pal()["danger"]))
 		elif bool(r.get("reachable", false)):
 			var tags: Array[String] = [
-				"-%dJ" % int(r["total_jumps"]),
-				"-%dC" % int(r["total_cycles"]),
+				_fmt_jumps(int(r["total_jumps"])),
+				_fmt_cycles(int(r["total_cycles"])),
 			]
 			if bool(r.get("uses_long_jump", false)):
-				tags.append("LONG-JUMP")
+				tags.append("Long-Jump")
 			for h_sit in (r["hazards"] as Array):
-				tags.append("⚠ " + String(h_sit).to_upper())
+				tags.append("⚠ " + String(h_sit))
 			if bool(r.get("point_of_no_return", false)):
-				tags.append("⚠ NO RETURN")
+				tags.append("⚠ No Safe Return")
 			var col: Color = _pal()["danger"] if (bool(r.get("point_of_no_return", false)) or not bool(r["can_afford"])) else (_pal()["secondary"] if not (r["hazards"] as Array).is_empty() else _pal()["primary"])
 			mid.add_child(_make_label(" · ".join(tags), "MonoTelemetry", col))
 
@@ -503,18 +516,19 @@ func _refresh_variant_b() -> void:
 			var can_afford := bool(r["can_afford"])
 			var hops: Array = r["hops"]
 			var first_hop: Dictionary = hops[0]
+			var fj := int(first_hop["jumps"])
 			var cta_txt := ""
 			if not can_afford:
-				cta_txt = "NEED %d JMP" % int(r["total_jumps"])
+				cta_txt = "NEED %s" % _fmt_jumps(int(r["total_jumps"])).to_upper()
 			elif hops.size() > 1:
-				cta_txt = "HOP 1/%d (-%dJ)" % [hops.size(), int(first_hop["jumps"])]
+				cta_txt = "HOP 1/%d (%s)" % [hops.size(), _fmt_jumps(fj)]
 			elif bool(first_hop["is_long_jump"]):
-				cta_txt = "LONG-JUMP (-2J)"
+				cta_txt = "LONG-JUMP (%s)" % _fmt_jumps(fj)
 			else:
-				cta_txt = "JUMP (-1J)"
+				cta_txt = "JUMP (%s)" % _fmt_jumps(fj)
 			var commit := _make_cta(cta_txt, can_afford, 52)
 			commit.disabled = not can_afford
-			commit.custom_minimum_size.x = 148 if phone_sim_mode else 182
+			commit.custom_minimum_size.x = 166 if phone_sim_mode else 206
 			commit.pressed.connect(func() -> void:
 				if model.execute_next_hop() and _canvas != null:
 					_canvas.focus_node(model.current_node_id, false)
@@ -623,21 +637,21 @@ func _refresh_variant_c() -> void:
 	ship_col.add_theme_constant_override("separation", 1)
 	tb.add_child(ship_col)
 	ship_col.add_child(_make_label(String(ship["name"]), "HeaderSlab", _pal()["danger"] if model.jury_rigged else _pal()["primary"]))
-	ship_col.add_child(_make_label("JURY-RIGGED" if model.jury_rigged else ("BAND %d · %.1f SU" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()]), "MicroChrome", _pal()["danger"] if model.jury_rigged else _pal()["text_secondary"]))
+	ship_col.add_child(_make_label("Jury-Rigged" if model.jury_rigged else ("Scanner Band %d · %.1f SU" % [model.get_effective_scanner_band(), model.get_effective_scanner_su()]), "MicroChrome", _pal()["danger"] if model.jury_rigged else _pal()["text_secondary"]))
 
-	tb.add_child(_make_telemetry_chip("JMP", "%d/%d" % [model.jumps_remaining, model.jumps_max], _pal()["danger"] if model.jumps_remaining <= 2 else _pal()["primary"]))
-	tb.add_child(_make_telemetry_chip("THREAT", "%dC" % model.threat_clock, _pal()["danger"] if model.threat_clock <= 2 else _pal()["secondary"]))
-	tb.add_child(_make_telemetry_chip("CARGO", "%d/%d" % [model.cargo_used, model.cargo_max], _pal()["text_primary"]))
+	tb.add_child(_make_telemetry_chip("JUMPS", "%d/%d" % [model.jumps_remaining, model.jumps_max], _pal()["danger"] if model.jumps_remaining <= 2 else _pal()["primary"]))
+	tb.add_child(_make_telemetry_chip("THREAT", _fmt_cycles(model.threat_clock), _pal()["danger"] if model.threat_clock <= 2 else _pal()["secondary"]))
+	tb.add_child(_make_telemetry_chip("CARGO", "%d/%d WU" % [model.cargo_used, model.cargo_max], _pal()["text_primary"]))
 	if not phone_sim_mode:
-		tb.add_child(_make_telemetry_chip("INT", str(model.intel_banked), _pal()["buff"]))
-		tb.add_child(_make_telemetry_chip("HP", "%d%%" % model.squad_hp_pct, _pal()["text_primary"]))
+		tb.add_child(_make_telemetry_chip("INTEL", str(model.intel_banked), _pal()["buff"]))
+		tb.add_child(_make_telemetry_chip("SQUAD HP", "%d%%" % model.squad_hp_pct, _pal()["text_primary"]))
 
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tb.add_child(sp)
 
 	if _can_rest_here():
-		var rest_b := _make_cta("REST", false, 44)
+		var rest_b := _make_cta("REST · 1 Cycle", false, 44)
 		rest_b.pressed.connect(func() -> void: model.field_rest())
 		tb.add_child(rest_b)
 
@@ -665,7 +679,7 @@ func _refresh_variant_c() -> void:
 
 	var groups := model.get_classified_contacts()
 	_add_contact_group(list_box, "1-HOP LANES", groups["direct"], _pal()["primary"])
-	_add_contact_group(list_box, "LONG-JUMP (2J)", groups["long_jump"], _pal()["secondary"])
+	_add_contact_group(list_box, "LONG-JUMP (2 JUMPS)", groups["long_jump"], _pal()["secondary"])
 	_add_contact_group(list_box, "MULTI-HOP", groups["multi_hop"], _pal()["text_primary"])
 	_add_contact_group(list_box, "LOCKED", groups["locked"], _pal()["danger"])
 
@@ -674,16 +688,17 @@ func _refresh_variant_c() -> void:
 	var has_target := (not model.selected_node_id.is_empty() and model.selected_node_id != model.current_node_id)
 	if has_target:
 		if bool(r.get("point_of_no_return", false)):
-			rv.add_child(_make_alert_box("⚠ NO SAFE RETURN", _pal()["danger"]))
+			rv.add_child(_make_alert_box("⚠ No Safe Return", _pal()["danger"]))
 		elif bool(r.get("hard_locked", false)):
 			var cap_name: String = PrototypeStarMapModel.CAPABILITIES[model.nodes[model.selected_node_id]["hard_lock"]]["name"]
-			rv.add_child(_make_alert_box("LOCKED · %s" % cap_name.to_upper(), _pal()["danger"]))
+			rv.add_child(_make_alert_box("Locked · %s" % cap_name, _pal()["danger"]))
 
 		if bool(r.get("reachable", false)):
 			var can_afford := bool(r["can_afford"])
 			var first_hop: Dictionary = r["hops"][0]
 			var target_name: String = model.nodes[first_hop["to"]]["name"]
-			var btn_lbl := ("NEED %d JMP" % int(r["total_jumps"])) if not can_afford else ("JUMP → %s (-%dJ)" % [target_name, int(first_hop["jumps"])])
+			var fj := int(first_hop["jumps"])
+			var btn_lbl := ("NEED %s" % _fmt_jumps(int(r["total_jumps"])).to_upper()) if not can_afford else ("JUMP → %s (%s)" % [target_name, _fmt_jumps(fj)])
 			var commit := _make_cta(btn_lbl, can_afford, 48)
 			commit.disabled = not can_afford
 			commit.pressed.connect(func() -> void:
@@ -710,9 +725,9 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 
 		var badge := ""
 		if locked:
-			badge = "LOCK " + String(PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["short"])
+			badge = "Locked · " + String(PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["short"])
 		elif bool(route.get("reachable", false)):
-			badge = "%dJ·%dC" % [int(route["total_jumps"]), int(route["total_cycles"])]
+			badge = "%s · %s" % [_fmt_jumps(int(route["total_jumps"])), _fmt_cycles(int(route["total_cycles"]))]
 			if bool(route.get("point_of_no_return", false)):
 				badge += " ⚠"
 			elif haz:
@@ -723,7 +738,7 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 		var row_btn := Button.new()
 		row_btn.custom_minimum_size = Vector2(0, 48)
 		row_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row_btn.text = "%s   [%s]" % [n["name"], badge]
+		row_btn.text = "%s\n%s" % [n["name"], badge]
 		var font := AccessibilitySettings.get_role_font("BodySansSemiBold")
 		if font != null:
 			row_btn.add_theme_font_override("font", font)
@@ -781,14 +796,14 @@ func _append_compact_route_box(vb: VBoxContainer, n: Dictionary) -> void:
 		var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["hard_lock"]]["name"]
 		var unlocked := model.has_capability(n["hard_lock"])
 		vb.add_child(_make_alert_box(
-			("✓ %s" % cap_name.to_upper()) if unlocked else ("LOCKED · %s" % cap_name.to_upper()),
+			("✓ %s" % cap_name) if unlocked else ("Locked · %s" % cap_name),
 			_pal()["buff"] if unlocked else _pal()["danger"]
 		))
 	if not String(n["soft_hazard"]).is_empty():
 		var active := model.is_node_soft_hazard_active(nid)
-		var cap_short: String = PrototypeStarMapModel.CAPABILITIES[n["soft_hazard"]]["short"]
+		var cap_name: String = PrototypeStarMapModel.CAPABILITIES[n["soft_hazard"]]["name"]
 		vb.add_child(_make_alert_box(
-			("⚠ %s · +1 CYC" % String(n["hazard_situation"]).to_upper()) if active else ("✓ SHIELDED (%s)" % cap_short),
+			("⚠ %s · +1 Cycle" % String(n["hazard_situation"])) if active else ("✓ Shielded (%s)" % cap_name),
 			_pal()["secondary"] if active else _pal()["buff"]
 		))
 
@@ -803,28 +818,30 @@ func _append_compact_route_box(vb: VBoxContainer, n: Dictionary) -> void:
 			chain_names.append(String(model.nodes[h["to"]]["name"]))
 		vb.add_child(_make_wrapped_label("→ " + " → ".join(chain_names), "MicroChrome", _pal()["text_secondary"]))
 
-	var cost_row := HBoxContainer.new()
-	cost_row.add_theme_constant_override("separation", 8)
+	var cost_row := HFlowContainer.new()
+	cost_row.add_theme_constant_override("h_separation", 6)
+	cost_row.add_theme_constant_override("v_separation", 6)
 	vb.add_child(cost_row)
-	cost_row.add_child(_make_floating_chip("-%d JMP (→%d)" % [int(r["total_jumps"]), int(r["jumps_after"])], _pal()["primary"] if bool(r["can_afford"]) else _pal()["danger"]))
-	cost_row.add_child(_make_floating_chip("-%d CYC (→%d)" % [int(r["total_cycles"]), maxi(0, int(r["threat_after"]))], _pal()["secondary"]))
+	cost_row.add_child(_make_floating_chip("%s (→%d)" % [_fmt_jumps(int(r["total_jumps"])), int(r["jumps_after"])], _pal()["primary"] if bool(r["can_afford"]) else _pal()["danger"]))
+	cost_row.add_child(_make_floating_chip("%s (→%d)" % [_fmt_cycles(int(r["total_cycles"])), maxi(0, int(r["threat_after"]))], _pal()["secondary"]))
 
 	if bool(r.get("triggers_distress", false)):
-		vb.add_child(_make_alert_box("⚠ THREAT DISTRESS", _pal()["secondary"]))
+		vb.add_child(_make_alert_box("⚠ Threat Distress", _pal()["secondary"]))
 	if bool(r.get("point_of_no_return", false)):
-		vb.add_child(_make_alert_box("⚠ NO SAFE RETURN", _pal()["danger"]))
+		vb.add_child(_make_alert_box("⚠ No Safe Return", _pal()["danger"]))
 
 	var can_afford := bool(r["can_afford"])
 	var first_hop: Dictionary = hops[0]
+	var fj := int(first_hop["jumps"])
 	var cta_label := ""
 	if not can_afford:
-		cta_label = "NEED %d JMP" % int(r["total_jumps"])
+		cta_label = "NEED %s" % _fmt_jumps(int(r["total_jumps"])).to_upper()
 	elif hops.size() > 1:
-		cta_label = "HOP 1/%d (-%dJ)" % [hops.size(), int(first_hop["jumps"])]
+		cta_label = "HOP 1/%d (%s)" % [hops.size(), _fmt_jumps(fj)]
 	elif bool(first_hop["is_long_jump"]):
-		cta_label = "LONG-JUMP (-2J)"
+		cta_label = "LONG-JUMP (%s)" % _fmt_jumps(fj)
 	else:
-		cta_label = "JUMP (-1J)"
+		cta_label = "JUMP (%s)" % _fmt_jumps(fj)
 
 	var plot_btn := _make_cta(cta_label, can_afford, 48)
 	plot_btn.disabled = not can_afford
@@ -857,7 +874,8 @@ func _make_capabilities_strip() -> HBoxContainer:
 		if not model.has_capability(cap_id):
 			continue
 		var info: Dictionary = PrototypeStarMapModel.CAPABILITIES[cap_id]
-		hb.add_child(_make_floating_chip("✓ " + String(info["short"]), _pal()["buff"]))
+		var label_txt: String = String(info["short"]) if phone_sim_mode else String(info["name"])
+		hb.add_child(_make_floating_chip("✓ " + label_txt, _pal()["buff"]))
 	return hb
 
 
