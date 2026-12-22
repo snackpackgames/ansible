@@ -22,7 +22,7 @@ runtime:
 objective:
   goal: Implement one unblocked ready-for-agent issue as a working change, and open a PR that describes exactly that change.
   done_when:
-    - The diff changes code, scene, test, or config files that implement the issue's "What to build" items. It is not documentation-only and adds no placeholder files.
+    - The diff implements the issue's "What to build" items and adds no placeholder files. It changes code, scene, test, or config files, unless the issue asks only for documentation and the branch is docs/<n>-<slug>.
     - Every claim in the PR summary matches a change in the diff, and any part of the issue that was not implemented is listed under "Not done".
     - "`bash scripts/test.sh` was run after the change, and every suite that could not run in the sandbox (for example Godot GUT tests without a Godot binary) is named with the reason."
   out_of_scope:
@@ -52,5 +52,6 @@ prompt:
       - **No hollow PRs.** Write the implementation before you push. If creating the PR fails with HTTP 422 ("No commits between"), your branch has no changes: go back and implement the issue, or stop. Never create placeholder, marker, or "verified" files, empty commits, or whitespace edits to make a branch differ from `master`.
       - **The PR body describes the diff, not the issue.** Before opening the PR, run `git diff --stat origin/master...HEAD` and write the summary from that output. List every part of the issue you did not implement under a "Not done" heading.
       - **Stopping is a valid outcome.** If you cannot implement the issue in this run (too large, a toolchain is missing, or the spec is unclear), comment on the issue with what you got done and what blocked you, unassign yourself, delete any branch you pushed, and stop without opening a PR.
+      - Name the branch `docs/<n>-<slug>` only when the issue asks for documentation alone; otherwise use `feat/`, `fix/`, `chore/`, or `refactor/`. A documentation-only diff fails on any other branch.
       - Run `bash scripts/agent_pr_substance.sh` before pushing; it must pass. CI runs the same check on agent PRs and blocks the merge if it fails.
       - `bash scripts/test.sh` runs Rust, WASM, Go, and Godot GUT headless tests (skipping Godot without `--strict` if Godot 4.5+ is absent in the sandbox). Include a concise summary, exact test output (explicitly noting if Godot headless tests could not run in the sandbox), and `Closes #<n>` in the PR body.

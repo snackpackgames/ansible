@@ -12,7 +12,8 @@ name: Agent PR Check
 #      (once a human commits on top, the human owns the PR description);
 #   3. runs `agent-factory check-pr`, which re-checks the run contract and verify
 #      commands from the base branch's .agent-factory/ config.
-# Wayfinding PRs (spike/*, docs/*) and human PRs pass through untouched.
+# Wayfinding PRs (spike/*), docs/* PRs, and human PRs skip steps 1-2. Agent PRs with a
+# result block still get check-pr, whose substance check allows docs-only diffs on docs/*.
 #
 # The job always runs and reports, so it can be a required status check.
 # Uses `pull_request` (not `pull_request_target`): PR code runs without repository secrets.
@@ -87,7 +88,7 @@ jobs:
             exit 0
           fi
           git checkout -q "$HEAD_SHA"
-          AGENT_PR_BASE="$BASE_SHA" bash "$script"
+          AGENT_PR_BASE="$BASE_SHA" AGENT_PR_BRANCH="$GITHUB_HEAD_REF" bash "$script"
 
       - name: Require the agent-factory result block
         if: steps.classify.outputs.implement == 'true' && steps.classify.outputs.agent_only == 'true'

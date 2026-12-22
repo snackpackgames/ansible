@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Fails when the current branch has no substantive change against its base:
-# an empty diff, or a diff that only touches documentation.
+# an empty diff, or a diff that only touches documentation on a branch that
+# claims to be more than documentation. docs/* branches may be docs-only.
 #
 # Guards against hollow agent PRs (see #134 and #138, where the nightly agent
 # wrote no code and added a placeholder README so GitHub would accept the PR).
 #
 # Usage: bash scripts/agent_pr_substance.sh
-#   AGENT_PR_BASE  base ref or SHA to compare against (default: origin/master)
+#   AGENT_PR_BASE    base ref or SHA to compare against (default: origin/master)
+#   AGENT_PR_BRANCH  branch name (default: $GITHUB_HEAD_REF in Actions, else the
+#                    current branch)
 #
 # Runs in the agent sandbox before pushing, as a `verify` step re-run by
 # `agent-factory check-pr`, and directly in .github/workflows/agent-pr-check.yml.
@@ -28,6 +31,15 @@ if [ "${#changed[@]}" -eq 0 ]; then
   exit 1
 fi
 
+branch="${AGENT_PR_BRANCH:-${GITHUB_HEAD_REF:-$(git rev-parse --abbrev-ref HEAD)}}"
+case "$branch" in
+  docs/*)
+    echo "OK: docs branch '$branch' with ${#changed[@]} changed file(s); documentation-only is allowed."
+    git diff --stat "$base" HEAD | tail -n 15
+    exit 0
+    ;;
+esac
+
 substantive=()
 for f in "${changed[@]}"; do
   case "$f" in
@@ -37,9 +49,10 @@ for f in "${changed[@]}"; do
 done
 
 if [ "${#substantive[@]}" -eq 0 ]; then
-  echo "FAIL: only documentation changed against $base_ref:" >&2
+  echo "FAIL: only documentation changed against $base_ref on branch '$branch':" >&2
   printf '        %s\n' "${changed[@]}" >&2
   echo "      An implementation PR must change code, scenes, tests, or config." >&2
+  echo "      If the issue only asks for documentation, use a docs/<n>-<slug> branch." >&2
   echo "      Never add placeholder or 'verified' files to make a branch differ from master." >&2
   exit 1
 fi
