@@ -15,7 +15,6 @@ func before_each() -> void:
 
 func test_modal_presenter_enforces_max_one_modal_and_height_cap() -> void:
 	var presenter := SIC.StarlightInkModalPresenter.new()
-	presenter.size = Vector2(1280, 720)
 	add_child_autofree(presenter)
 
 	var modal1 := Control.new()
@@ -27,15 +26,19 @@ func test_modal_presenter_enforces_max_one_modal_and_height_cap() -> void:
 	modal2.custom_minimum_size = Vector2(400, 400)
 	presenter.present(modal2)
 	assert_eq(presenter.current_modal, modal2, "Presenting second modal replaces first (max-1-modal)")
+	assert_false(modal1.is_inside_tree(), "First modal detached immediately when replaced")
+	assert_eq(presenter.get_children().filter(func(c): return c is ScrollContainer).size(), 1, "Only one modal container present")
+	await get_tree().process_frame
 	assert_false(is_instance_valid(modal1), "First modal freed when replaced")
 
 	presenter.close_current()
 	assert_null(presenter.current_modal, "Modal closed cleanly")
+	await get_tree().process_frame
+	assert_false(is_instance_valid(modal2), "Closed modal freed")
 
 
 func test_starlight_ink_star_map_shell() -> void:
 	var map_shell := SIC.StarlightInkStarMapShell.new()
-	map_shell.size = Vector2(1280, 720)
 	add_child_autofree(map_shell)
 
 	assert_not_null(map_shell.expedition_bar, "Expedition bar exists")
@@ -52,7 +55,6 @@ func test_starlight_ink_star_map_shell() -> void:
 
 func test_starlight_ink_narrative_shell() -> void:
 	var narrative := SIC.StarlightInkNarrativeShell.new()
-	narrative.size = Vector2(1280, 720)
 	add_child_autofree(narrative)
 
 	narrative.set_choices([
@@ -70,7 +72,6 @@ func test_starlight_ink_narrative_shell() -> void:
 
 func test_starlight_ink_outpost_hub_and_master_detail() -> void:
 	var outpost := SIC.StarlightInkOutpostHubShell.new()
-	outpost.size = Vector2(1280, 720)
 	add_child_autofree(outpost)
 
 	assert_not_null(outpost.resource_bar)

@@ -1038,10 +1038,11 @@ class StarlightInkModalPresenter:
 		if is_instance_valid(current_modal):
 			var m := current_modal
 			current_modal = null
-			if m.get_parent() and m.get_parent() is ScrollContainer:
-				m.get_parent().queue_free()
-			else:
-				m.queue_free()
+			# Detach immediately so max-1-modal depth holds within the same frame; free at idle.
+			var node_to_free: Node = m.get_parent() if m.get_parent() is ScrollContainer else m
+			if node_to_free.get_parent():
+				node_to_free.get_parent().remove_child(node_to_free)
+			node_to_free.queue_free()
 			modal_closed.emit(m)
 
 	func _apply_height_cap() -> void:
@@ -1225,7 +1226,7 @@ class StarlightInkOutpostHubShell:
 
 		master_detail = StarlightInkMasterDetailContainer.new()
 		master_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hb.add_child(hb)
+		hb.add_child(master_detail)
 
 	func set_compact_rail(compact: bool) -> void:
 		nav_rail.custom_minimum_size.x = 56.0 if compact else 180.0
