@@ -532,9 +532,12 @@ func _refresh_board(roll: Callable) -> void:
 	close_modal()
 	var old := find_child("Carousel", true, false) as Control
 	if old:
+		var d_out := 0.10 if InkKit.reduced_motion else 0.35
 		var out := old.create_tween()
-		out.tween_property(old, "modulate:a", 0.0, 0.10 if InkKit.reduced_motion else 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		await out.finished
+		out.tween_property(old, "modulate:a", 0.0, d_out).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		# Wait on a timer, not the tween: a re-render frees the panel and kills its
+		# tween, and a tween that never finishes would leave the refresh locked.
+		await get_tree().create_timer(d_out).timeout
 		if not InkKit.reduced_motion:
 			await get_tree().create_timer(0.15).timeout  # a beat of empty board
 	roll.call()
@@ -544,9 +547,10 @@ func _refresh_board(roll: Callable) -> void:
 	var fresh := find_child("Carousel", true, false) as Control
 	if fresh:
 		fresh.modulate.a = 0.0
+		var d_in := 0.10 if InkKit.reduced_motion else 0.65
 		var tw := fresh.create_tween()
-		tw.tween_property(fresh, "modulate:a", 1.0, 0.10 if InkKit.reduced_motion else 0.65).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		await tw.finished
+		tw.tween_property(fresh, "modulate:a", 1.0, d_in).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		await get_tree().create_timer(d_in).timeout
 	_refreshing = false
 
 
