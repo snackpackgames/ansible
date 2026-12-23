@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared Godot 4.5+ binary discovery for Ansible scripts.
+# Shared Godot 4.7+ binary discovery for Ansible scripts.
 # Exit codes for find_godot_bin():
 #   0 = found executable Godot binary (printed to stdout)
 #   1 = not found via auto-probe

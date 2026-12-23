@@ -19,7 +19,7 @@ if [[ "$GODOT_RC" -eq 2 ]]; then
 elif [[ "$GODOT_RC" -eq 0 && -n "${GODOT_BIN:-}" ]]; then
   echo "  [OK] Godot: $("$GODOT_BIN" --version) ($GODOT_BIN)"
 else
-  echo "  [MISSING] Godot 4.5+ not found on PATH, GODOT_BIN, GODOT_PATH, or standard install paths"
+  echo "  [MISSING] Godot 4.7+ not found on PATH, GODOT_BIN, GODOT_PATH, or standard install paths"
   exit 1
 fi
 

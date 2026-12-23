@@ -146,7 +146,7 @@ if [[ "$RUN_GODOT" -eq 1 ]]; then
     exit 1
   elif [[ "$GODOT_RC" -ne 0 || -z "${GODOT_BIN:-}" ]]; then
     if [[ "$STRICT" -eq 1 ]]; then
-      echo "ERROR: Godot 4.5+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
+      echo "ERROR: Godot 4.7+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
       exit 1
     fi
     echo "WARNING: Godot binary not found (set GODOT_BIN or GODOT_PATH); skipping Godot headless tests."
@@ -207,7 +207,7 @@ if [[ "$RUN_WEB_EXPORT" -eq 1 ]]; then
     exit 1
   elif [[ "$GODOT_RC" -ne 0 || -z "${GODOT_BIN:-}" ]]; then
     if [[ "$STRICT" -eq 1 ]]; then
-      echo "ERROR: Godot 4.5+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
+      echo "ERROR: Godot 4.7+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
       exit 1
     fi
     echo "WARNING: Godot binary not found (set GODOT_BIN or GODOT_PATH); skipping Web export smoke check."

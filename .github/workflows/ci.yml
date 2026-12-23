@@ -12,7 +12,7 @@ permissions:
   pull-requests: read
 
 env:
-  GODOT_VERSION: 4.5.1-stable
+  GODOT_VERSION: 4.7.2-stable
 
 jobs:
   changes:
@@ -31,6 +31,8 @@ jobs:
             client:
               - 'client/**'
               - 'scripts/record_playtest.sh'
+              # A Godot version bump must also run the capture and Web export jobs.
+              - '.github/workflows/ci.yml'
 
   rust-and-wasm:
     name: Rust & WASM
