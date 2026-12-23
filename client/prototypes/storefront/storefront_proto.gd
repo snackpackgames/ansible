@@ -423,14 +423,19 @@ func _flank(w: float, bottom_gap: float, is_left: bool) -> Control:
 		p.anchor_left = 1.0
 		p.anchor_right = 1.0
 		p.offset_left = -w
-	p.anchor_bottom = 1.0
-	p.offset_bottom = -bottom_gap
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	p.add_child(sc)
 	var col := InkKit.vbox(6 if compact else 8)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(col)
+	if compact:
+		# Short screens: full-height flank that scrolls.
+		p.anchor_bottom = 1.0
+		p.offset_bottom = -bottom_gap
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		p.add_child(sc)
+		sc.add_child(col)
+	else:
+		# Wide: the flank is only as tall as its content, so the room shows below it.
+		p.add_child(col)
 	p.set_meta("col", col)
 	return p
 
@@ -1246,7 +1251,7 @@ func _show_toast(t: String) -> void:
 	p.offset_left = -200
 	p.offset_right = 200
 	# Top of the screen in every layout: all action buttons live in sticky bottom footers.
-	var top_h := 52.0 if compact else 60.0
+	var top_h := (52.0 if compact else 60.0) + (46.0 if screen == "saloon" else 0.0)  # clear the board header
 	p.offset_top = top_h + 6
 	p.offset_bottom = top_h + 48
 	InkKit.slide_in(p, 0.0)

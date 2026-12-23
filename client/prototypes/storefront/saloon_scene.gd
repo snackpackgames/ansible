@@ -22,10 +22,12 @@ const SPOTS := [
 # Locals: [species, palette id, look, position, facing, seated]
 const LOCALS := [
 	["human", "drifter_vega", 2, Vector3(1.6, 0.0, -4.35), Vector3(0, 0, 1), false],  # bartender
-	["vexari", "drifter_syl", 1, Vector3(0.4, -0.5, 0.25), Vector3(0.2, 0, 1), true],
-	["chitinoid", "drifter_krix", 0, Vector3(-4.2, -0.5, -0.35), Vector3(0.4, 0, 1), true],
-	["human", "drifter_vega", 1, Vector3(5.2, -0.5, -1.4), Vector3(-0.6, 0, 1), true],
+	["vexari", "drifter_syl", 1, Vector3(2.0, -0.5, -0.5), Vector3(0.1, 0, 1), true],
+	["chitinoid", "drifter_krix", 0, Vector3(-4.2, -0.5, -0.95), Vector3(0.3, 0, 1), true],
+	["human", "drifter_vega", 1, Vector3(5.0, -0.5, -2.3), Vector3(-0.4, 0, 1), true],
 ]
+# Tables sit off the camera's lines to the candidates, behind them as set dressing.
+const TABLES := [Vector3(2.0, 0, 0.2), Vector3(-4.2, 0, -0.2), Vector3(5.0, 0, -1.6)]
 
 var _vp: SubViewport
 var _world: Node3D
@@ -48,7 +50,7 @@ func _init() -> void:
 	_world = Node3D.new()
 	_vp.add_child(_world)
 	_cam = Camera3D.new()
-	_cam.fov = 42
+	_cam.fov = 46
 	_world.add_child(_cam)
 	# Fade-to-dark layer for board refreshes (drawn over the 3D view).
 	_shade = ColorRect.new()
@@ -87,8 +89,9 @@ func focus(idx: int, animate: bool) -> void:
 	var spot: Array = SPOTS[idx % SPOTS.size()]
 	var p: Vector3 = spot[0]
 	var f: Vector3 = (spot[1] as Vector3).normalized()
-	var to_pos := p + f * 3.5 + Vector3(0, 1.45, 0)
-	var to_look := p + Vector3(0, 1.0, 0)
+	# Pull back far enough that the room around them reads: bar, tables, locals.
+	var to_pos := p + f * 7.2 + Vector3(0, 2.3, 0)
+	var to_look := p + Vector3(0, 1.15, 0)
 	var first := _focus_idx < 0
 	_focus_idx = idx
 	if is_instance_valid(_cam_tw):
@@ -230,7 +233,7 @@ func _build_room() -> void:
 			x += rng.randf_range(0.18, 0.34)
 	var sign := Label3D.new()
 	sign.text = "SALOON"
-	sign.font_size = 160
+	sign.font_size = 110
 	sign.pixel_size = 0.006
 	sign.modulate = Color(0.22, 0.94, 1.0)
 	sign.outline_size = 0
@@ -246,7 +249,7 @@ func _build_room() -> void:
 		_cyl(0.04, 0.06, 0.76, Vector3(x, 0.38, -2.95), brass, 6)
 
 	# Round tables with chairs and a hanging lamp each
-	for t in [Vector3(0.4, 0, 1.0), Vector3(-4.2, 0, 0.5), Vector3(4.9, 0, -0.5)]:
+	for t in TABLES:
 		_cyl(0.75, 0.75, 0.08, t + Vector3(0, 0.78, 0), _mat(Color(0.34, 0.19, 0.10), 0.0, 0.6), 14)
 		_cyl(0.07, 0.09, 0.76, t + Vector3(0, 0.38, 0), trim, 6)
 		for a in [0.3, 2.4, 4.4]:
