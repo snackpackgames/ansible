@@ -296,6 +296,7 @@ func _drifter_carousel(narrow: bool) -> Control:
 	carousel_idx = posmod(carousel_idx, n)
 	var c: Dictionary = be.board[carousel_idx]
 	var panel := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
+	panel.name = "Carousel"
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var v := InkKit.vbox(6 if compact else 10)
@@ -511,21 +512,74 @@ func _gear_line(v: VBoxContainer, kind: String, title: String, effect: String) -
 	v.add_child(InkKit.label(effect, 12, InkKit.COL_MUTED, true))
 
 
-func _reveal_cards() -> void:
-	var slide := find_child("Slide", true, false)
-	if slide:
-		InkKit.cascade(slide.get_children())
-
-
 func _use_beacon(tuned: bool, origin: String, force_dry: bool = false) -> void:
-	var r := be.use_beacon(tuned, origin, force_dry)
-	carousel_idx = 0
-	close_modal()
-	render(false)
-	_reveal_cards()
+	var r := {}
+	await _refresh_board(func() -> void: r.merge(be.use_beacon(tuned, origin, force_dry)))
 	if r.get("forced", false):
 		toast_text = "Guaranteed 3★"
 		_show_toast(toast_text)
+
+
+## Board refresh: the whole carousel fades out, the new board is rolled, then the
+## carousel fades back in on drifter 1. Reduced Motion: a 0.10s cross-fade each way.
+var _refreshing: bool = false
+
+
+func _refresh_board(roll: Callable) -> void:
+	if _refreshing:
+		return
+	_refreshing = true
+	close_modal()
+	var old := find_child("Carousel", true, false) as Control
+	if old:
+		var out := old.create_tween()
+		out.tween_property(old, "modulate:a", 0.0, 0.10 if InkKit.reduced_motion else 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		await out.finished
+		if not InkKit.reduced_motion:
+			await get_tree().create_timer(0.15).timeout  # a beat of empty board
+	roll.call()
+	carousel_idx = 0
+	carousel_dir = 0
+	render(false)
+	var fresh := find_child("Carousel", true, false) as Control
+	if fresh:
+		fresh.modulate.a = 0.0
+		var tw := fresh.create_tween()
+		tw.tween_property(fresh, "modulate:a", 1.0, 0.10 if InkKit.reduced_motion else 0.65).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		await tw.finished
+	_refreshing = false
+
+
+## Confirm before anything replaces the board, when it still has unsigned drifters.
+## One modal at a time: this replaces the NEW DRIFTERS sheet, and BACK returns to it.
+func _confirm_refresh(go_refresh: Callable) -> void:
+	var unsigned := 0
+	for c in be.board:
+		if not c["signed"]:
+			unsigned += 1
+	if unsigned == 0:
+		go_refresh.call()
+		return
+	var p := _modal_panel(460)
+	var v: VBoxContainer = p.get_meta("body")
+	v.add_child(InkKit.label("Refresh available drifters?", 20, InkKit.COL_CREAM, true))
+	v.add_child(InkKit.label("The current set will disappear.", 15, InkKit.COL_CREAM, true))
+	var h := InkKit.hbox(12)
+	var back := InkKit.Btn.new("BACK", false, 130)
+	back.tapped.connect(_open_new_drifters)
+	_btn["modal_back"] = back
+	h.add_child(back)
+	h.add_child(InkKit.spacer())
+	var ok := InkKit.Btn.new("REFRESH", true, 180)
+	ok.tapped.connect(go_refresh)
+	ok.pressed.connect(func() -> void:  # one refresh per confirm, even on a double tap
+		ok.set_disabled_state(true)
+		back.set_disabled_state(true)
+	)
+	_btn["confirm_refresh"] = ok
+	h.add_child(ok)
+	(p.get_meta("foot") as Control).add_child(h)
+	_present_modal(p, false)
 
 
 # --- NEW DRIFTERS sheet: every way to replace the board, in one place ----------
@@ -536,12 +590,6 @@ func _open_new_drifters() -> void:
 	hh.add_child(InkKit.SheriffStar.new(20))
 	hh.add_child(InkKit.heading("New drifters"))
 	v.add_child(hh)
-	var unsigned := 0
-	for c in be.board:
-		if not c["signed"]:
-			unsigned += 1
-	if unsigned > 0:
-		v.add_child(InkKit.label("Unsigned drifters on this board will leave.", 13, InkKit.COL_MUTED, true))
 	v.add_child(InkKit.hairline())
 
 	# Beacon
@@ -549,7 +597,7 @@ func _open_new_drifters() -> void:
 	var pity_line := "Next one: guaranteed 3★" if be.pity >= thr else "3★ guaranteed within %d" % (thr - be.pity + 1)
 	var use := InkKit.Btn.new("USE", true, 130)
 	use.set_disabled_state(be.beacons <= 0)
-	use.tapped.connect(func() -> void: _use_beacon(false, ""))
+	use.tapped.connect(func() -> void: _confirm_refresh(func() -> void: _use_beacon(false, "")))
 	_btn["use_beacon"] = use
 	v.add_child(_option_row("Beacon", be.beacons, ["3 drifters, 2★ or better", pity_line], use, be.pity >= thr))
 
@@ -566,7 +614,7 @@ func _open_new_drifters() -> void:
 		r.disabled = locked
 		if locked:
 			r.add_tag(InkKit.tag("Locked", InkKit.COL_MUTED))
-		r.pressed.connect(func() -> void: _use_beacon(true, o))
+		r.pressed.connect(func() -> void: _confirm_refresh(func() -> void: _use_beacon(true, o)))
 		_btn["origin_" + o] = r
 		picker.add_child(r)
 	v.add_child(picker)
@@ -589,11 +637,7 @@ func _open_new_drifters() -> void:
 		var ad := InkKit.Btn.new("WATCH", false, 130)
 		ad.set_disabled_state(left <= 0)
 		ad.tapped.connect(func() -> void:
-			be.ad_reroll_free_board()
-			carousel_idx = 0
-			close_modal()
-			render(false)
-			_reveal_cards()
+			_confirm_refresh(func() -> void: _refresh_board(func() -> void: be.ad_reroll_free_board()))
 		)
 		_btn["ad_reroll"] = ad
 		v.add_child(_option_row("Watch an ad", -1, ["3 new free arrivals · %d left today" % left], ad, false))

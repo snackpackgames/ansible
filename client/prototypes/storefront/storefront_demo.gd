@@ -35,10 +35,11 @@ func run(p_ui: Node, quit_after: bool) -> void:
 	ui._open_new_drifters()
 	await _wait(1.5)
 	ui.be.beacons += 1
-	ui._use_beacon(false, "", true)  # forced dry board for the demo
-	await _wait(2.5)
+	ui._use_beacon(false, "", true)  # forced dry board for the demo (no confirm)
+	await _wait(2.8)
 	await tap("new_drifters", 2.5)  # pity line now reads "Next one: guaranteed 3★"
-	await tap("use_beacon", 3.0)
+	await tap("use_beacon", 2.2)
+	await tap("confirm_refresh", 3.2)  # "Refresh available drifters?" then the fade
 	# Carousel: page through the board, sign the guaranteed 3★
 	for i in range(3):
 		if ui.be.board[ui.carousel_idx]["grade"] == 3 and not ui.be.board[ui.carousel_idx]["signed"]:
@@ -48,7 +49,8 @@ func run(p_ui: Node, quit_after: bool) -> void:
 	# Tuned Beacon: the inline Origin picker shows the locked Origin
 	await tap("new_drifters", 1.6)
 	await tap("use_tuned", 2.5)
-	await tap("origin_Signal Mystic", 3.0)
+	await tap("origin_Signal Mystic", 2.2)
+	await tap("confirm_refresh", 3.2)
 	# 3. Trading Post: sale item + try-on
 	await tap("nav_trading", 2.5)
 	await tap("tryon_before", 1.8)
@@ -113,6 +115,7 @@ func shots(p_ui: Node, dir: String) -> void:
 		["saloon", func() -> void: pass],
 		["new_drifters", func() -> void: ui._open_new_drifters()],
 		["odds", func() -> void: ui._open_odds(true)],
+		["confirm_refresh", func() -> void: ui._confirm_refresh(func() -> void: pass)],
 		["beacon_board", func() -> void:
 			ui.close_modal()
 			ui.be.pity = 4
