@@ -25,7 +25,6 @@ var be := MockStoreBackend.new()
 var screen: String = "saloon"
 var sel_item: String = "pack_neon_saloon"
 var compact_detail: bool = false
-var tuned_picker_open: bool = false
 var try_on_after: bool = true
 var carousel_idx: int = 0  # Saloon: which candidate is on show
 var carousel_dir: int = 0  # slide direction of the next render (0 = none)
@@ -147,7 +146,6 @@ func go(s: String) -> void:
 		return
 	screen = s
 	compact_detail = false
-	tuned_picker_open = false
 	close_modal()
 	render(true)
 
@@ -279,99 +277,9 @@ func _nav_rail() -> Control:
 # SALOON (0110)
 # ============================================================================
 func _saloon() -> Control:
-	var narrow := get_viewport_rect().size.x < 760.0
-	var box := InkKit.hbox(8 if narrow else (10 if compact else 14))
-	var left := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
-	left.custom_minimum_size.x = 236 if narrow else (270 if compact else 300)
-	var lwrap := InkKit.vbox(8)
-	left.add_child(lwrap)
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lwrap.add_child(sc)
-	var lv := InkKit.vbox(10)
-	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(lv)
-	# Sticky action footer: USE BEACON + ODDS stay in the thumb zone at any text scale.
-	var lfoot := InkKit.hbox(8)
-
-	var hh := InkKit.hbox(8)
-	hh.add_child(InkKit.SheriffStar.new(20))
-	hh.add_child(InkKit.heading("Drifter Beacon"))
-	lv.add_child(hh)
-	var counts := InkKit.hbox(18)
-	counts.add_child(_big_count(be.beacons, "Beacons"))
-	counts.add_child(_big_count(be.beacons_tuned, "Tuned"))
-	lv.add_child(counts)
-	lv.add_child(InkKit.hairline())
-
-	# Pity: always visible, shape + text
-	var thr: int = MockStoreBackend.BEACON_CONFIG["pity_threshold"]
-	var ph := InkKit.hbox(10)
-	ph.add_child(InkKit.Pips.new(mini(be.pity, thr), thr))
-	var pity_txt := "%d of %d boards without a 3★" % [be.pity, thr]
-	ph.add_child(InkKit.label(pity_txt, 13))
-	lv.add_child(ph)
-	if be.pity >= thr:
-		lv.add_child(InkKit.tag("Next Beacon board has a 3★", InkKit.accent(), "▲"))
-
-	var use := InkKit.Btn.new("USE BEACON", true)
-	use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	use.set_disabled_state(be.beacons <= 0)
-	use.tapped.connect(func() -> void: _use_beacon(false, ""))
-	_btn["use_beacon"] = use
-	lfoot.add_child(use)
-	var tuned := InkKit.Btn.new("USE TUNED BEACON ▾" if not tuned_picker_open else "CHOOSE AN ORIGIN ▴")
-	tuned.set_disabled_state(be.beacons_tuned <= 0)
-	tuned.tapped.connect(func() -> void:
-		tuned_picker_open = not tuned_picker_open
-		render(false)
-	)
-	_btn["use_tuned"] = tuned
-	lv.add_child(tuned)
-	if tuned_picker_open:
-		var rows := []
-		for o in MockStoreBackend.ORIGINS:
-			var locked := not be.unlocked_origins.has(o)
-			var r := InkKit.Row.new(o, "", "")
-			r.disabled = locked
-			if locked:
-				r.add_tag(InkKit.tag("Locked", InkKit.COL_MUTED))
-			r.pressed.connect(func() -> void: _use_beacon(true, o))
-			_btn["origin_" + o] = r
-			lv.add_child(r)
-			rows.append(r)
-		InkKit.cascade(rows)
-	var odds := InkKit.Btn.new("ODDS")
-	odds.tapped.connect(_open_odds)
-	_btn["odds"] = odds
-	lfoot.add_child(odds)
-	lv.add_child(InkKit.hairline())
-	lv.add_child(InkKit.label("Free arrivals today: %d of 6 left" % be.free_arrivals_left, 13))
-	if be.age_band == "adult" and be.platform != "Steam":
-		var ad := InkKit.Btn.new("RE-ROLL FREE BOARD · AD  (%d/1 today)" % be.saloon_ad_rerolls_today)
-		ad.add_theme_font_size_override("font_size", InkKit.fs(13))
-		ad.set_disabled_state(be.saloon_ad_rerolls_today >= 1 or be.board_kind != "free")
-		ad.tapped.connect(func() -> void:
-			be.ad_reroll_free_board()
-			carousel_idx = 0
-			render(false)
-			_reveal_cards()
-		)
-		lv.add_child(ad)
-	lwrap.add_child(InkKit.hairline())
-	lwrap.add_child(lfoot)
-	box.add_child(left)
-
-	box.add_child(_drifter_carousel(narrow))
-	return box
-
-
-func _big_count(n: int, k: String) -> Control:
-	var v := InkKit.vbox(0)
-	v.add_child(InkKit.label(str(n), 30))
-	v.add_child(InkKit.label(k.to_upper(), 11, InkKit.COL_MUTED))
-	return v
+	# One board of 3 drifters. It refreshes on a timer; NEW DRIFTERS replaces it now.
+	# Full width now: even 640 wide fits the side-by-side Compact slide.
+	return _drifter_carousel(get_viewport_rect().size.x < 520.0)
 
 
 # --- Drifter carousel: one candidate at a time, model as the centrepiece -------
@@ -397,6 +305,8 @@ func _drifter_carousel(narrow: bool) -> Control:
 	var head := InkKit.hbox(10)
 	var title: String = {"free": "Free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
 	head.add_child(InkKit.heading(title))
+	var when := be.refresh_text()
+	head.add_child(InkKit.label(("New arrivals in " if be.board_kind == "free" else "Leaves in ") + when, 13, InkKit.COL_MUTED))
 	head.add_child(InkKit.spacer())
 	if not narrow:
 		head.add_child(InkKit.label("%d / %d" % [carousel_idx + 1, n], 13, InkKit.COL_MUTED))
@@ -445,6 +355,12 @@ func _drifter_carousel(narrow: bool) -> Control:
 		)
 		_btn["sign"] = sign
 		foot.add_child(sign)
+	if c["signed"]:
+		foot.add_child(InkKit.spacer())
+	var nd := InkKit.Btn.new("NEW DRIFTERS", false, 150 if compact else 200)
+	nd.tapped.connect(_open_new_drifters)
+	_btn["new_drifters"] = nd
+	foot.add_child(nd)
 	v.add_child(foot)
 	return panel
 
@@ -603,8 +519,8 @@ func _reveal_cards() -> void:
 
 func _use_beacon(tuned: bool, origin: String, force_dry: bool = false) -> void:
 	var r := be.use_beacon(tuned, origin, force_dry)
-	tuned_picker_open = false
 	carousel_idx = 0
+	close_modal()
 	render(false)
 	_reveal_cards()
 	if r.get("forced", false):
@@ -612,7 +528,109 @@ func _use_beacon(tuned: bool, origin: String, force_dry: bool = false) -> void:
 		_show_toast(toast_text)
 
 
-func _open_odds() -> void:
+# --- NEW DRIFTERS sheet: every way to replace the board, in one place ----------
+func _open_new_drifters() -> void:
+	var p := _modal_panel(600)
+	var v: VBoxContainer = p.get_meta("body")
+	var hh := InkKit.hbox(8)
+	hh.add_child(InkKit.SheriffStar.new(20))
+	hh.add_child(InkKit.heading("New drifters"))
+	v.add_child(hh)
+	var unsigned := 0
+	for c in be.board:
+		if not c["signed"]:
+			unsigned += 1
+	if unsigned > 0:
+		v.add_child(InkKit.label("Unsigned drifters on this board will leave.", 13, InkKit.COL_MUTED, true))
+	v.add_child(InkKit.hairline())
+
+	# Beacon
+	var thr: int = MockStoreBackend.BEACON_CONFIG["pity_threshold"]
+	var pity_line := "Next one: guaranteed 3★" if be.pity >= thr else "3★ guaranteed within %d" % (thr - be.pity + 1)
+	var use := InkKit.Btn.new("USE", true, 130)
+	use.set_disabled_state(be.beacons <= 0)
+	use.tapped.connect(func() -> void: _use_beacon(false, ""))
+	_btn["use_beacon"] = use
+	v.add_child(_option_row("Beacon", be.beacons, ["3 drifters, 2★ or better", pity_line], use, be.pity >= thr))
+
+	# Tuned Beacon + inline Origin picker
+	var tuned := InkKit.Btn.new("PICK ORIGIN", false, 130)
+	tuned.set_disabled_state(be.beacons_tuned <= 0)
+	_btn["use_tuned"] = tuned
+	v.add_child(_option_row("Tuned Beacon", be.beacons_tuned, ["3 drifters from one Origin, 2★ or better"], tuned, false))
+	var picker := InkKit.vbox(4)
+	picker.visible = false
+	for o in MockStoreBackend.ORIGINS:
+		var locked := not be.unlocked_origins.has(o)
+		var r := InkKit.Row.new(o, "", "")
+		r.disabled = locked
+		if locked:
+			r.add_tag(InkKit.tag("Locked", InkKit.COL_MUTED))
+		r.pressed.connect(func() -> void: _use_beacon(true, o))
+		_btn["origin_" + o] = r
+		picker.add_child(r)
+	v.add_child(picker)
+	tuned.tapped.connect(func() -> void:
+		picker.visible = not picker.visible
+		if picker.visible:
+			InkKit.cascade(picker.get_children())
+		_refit_sheet(p)
+		if picker.visible:
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var sc := picker.get_parent().get_parent() as ScrollContainer
+			if sc:
+				sc.ensure_control_visible(picker.get_child(picker.get_child_count() - 1))
+	)
+
+	# Rewarded ad: free-arrival boards only, adults, not on Steam (0108/0110)
+	if be.age_band == "adult" and be.platform != "Steam" and be.board_kind == "free":
+		var left := 1 - be.saloon_ad_rerolls_today
+		var ad := InkKit.Btn.new("WATCH", false, 130)
+		ad.set_disabled_state(left <= 0)
+		ad.tapped.connect(func() -> void:
+			be.ad_reroll_free_board()
+			carousel_idx = 0
+			close_modal()
+			render(false)
+			_reveal_cards()
+		)
+		_btn["ad_reroll"] = ad
+		v.add_child(_option_row("Watch an ad", -1, ["3 new free arrivals · %d left today" % left], ad, false))
+
+	var bh := InkKit.hbox(10)
+	var back := InkKit.Btn.new("BACK", false, 130)
+	back.tapped.connect(close_modal)
+	_btn["modal_back"] = back
+	bh.add_child(back)
+	bh.add_child(InkKit.spacer())
+	var odds := InkKit.Btn.new("ODDS", false, 130)
+	odds.tapped.connect(func() -> void: _open_odds(true))
+	_btn["odds"] = odds
+	bh.add_child(odds)
+	(p.get_meta("foot") as Control).add_child(bh)
+	_present_modal(p, true)
+
+
+func _option_row(title: String, count: int, lines: Array, btn: Control, hot: bool) -> Control:
+	var h := InkKit.hbox(12)
+	var info := InkKit.vbox(2)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var th := InkKit.hbox(8)
+	th.add_child(InkKit.label(title, 17))
+	if count >= 0:
+		th.add_child(InkKit.label("×%d" % count, 17, InkKit.COL_MUTED))
+	info.add_child(th)
+	for i in range(lines.size()):
+		var col := InkKit.accent() if hot and i == lines.size() - 1 else InkKit.COL_MUTED
+		info.add_child(InkKit.label(lines[i], 13, col, true))
+	h.add_child(info)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(btn)
+	return h
+
+
+func _open_odds(from_sheet: bool = false) -> void:
 	var p := _modal_panel(560)
 	var v: VBoxContainer = p.get_meta("body")
 	var hh := InkKit.hbox(8)
@@ -636,12 +654,12 @@ func _open_odds() -> void:
 	v.add_child(grid)
 	v.add_child(InkKit.hairline())
 	v.add_child(InkKit.label("At least one 3★ per Beacon board: 48.8%", 13, InkKit.COL_CREAM, true))
-	v.add_child(InkKit.label("Guaranteed 3★ after 4 Beacon boards without one · yours: %d/4" % be.pity, 13, InkKit.COL_CREAM, true))
+	v.add_child(InkKit.label("Guaranteed 3★ after 4 Beacon boards without one · yours: %d of 4" % be.pity, 13, InkKit.COL_CREAM, true))
 	v.add_child(InkKit.label("%s · %s" % [MockStoreBackend.BEACON_CONFIG["version"], MockStoreBackend.BEACON_CONFIG["hash"]], 11, InkKit.COL_MUTED))
 	var bh := InkKit.hbox(10)
 	bh.add_child(InkKit.spacer())
 	var back := InkKit.Btn.new("BACK", false, 140)
-	back.tapped.connect(close_modal)
+	back.tapped.connect(_open_new_drifters if from_sheet else close_modal)
 	_btn["modal_back"] = back
 	bh.add_child(back)
 	(p.get_meta("foot") as Control).add_child(bh)
@@ -1111,8 +1129,23 @@ func _present_modal(p: Control, bottom_sheet: bool) -> void:
 		tw.tween_property(p, "offset_bottom", b0, 0.65).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
+## Re-measure a bottom sheet after its content changed (e.g. the Origin picker opened).
+func _refit_sheet(p: Control) -> void:
+	await get_tree().process_frame
+	if not is_instance_valid(p):
+		return
+	var body: Control = p.get_meta("body")
+	var foot: Control = p.get_meta("foot")
+	var want := minf(body.get_combined_minimum_size().y + foot.get_combined_minimum_size().y + (60.0 if not compact else 40.0), get_viewport_rect().size.y * 0.88)
+	var tw := p.create_tween()
+	tw.tween_property(p, "offset_top", -want - 8.0, 0.10 if InkKit.reduced_motion else 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
 func _modal_panel(w: float) -> Control:
 	var p := InkKit.InkPanel.new(22 if not compact else 14, 18 if not compact else 10)
+	# Modals sit over busy screens (the carousel's stats): near-opaque ink keeps their
+	# text legible. Same 0.97 opacity the High-Contrast mode already uses.
+	p._mat.set_shader_parameter("scrim_color", Color(InkKit.COL_INK, 0.97))
 	p.set_meta("w", w)
 	var wrap := InkKit.vbox(10)
 	p.add_child(wrap)

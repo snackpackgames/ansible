@@ -87,6 +87,7 @@ var unlocked_origins: Array = ["Cyber-Drifter", "Signal Mystic", "Model Y33-H4W"
 var owned: Dictionary = {"pack_dustcoat": true}
 var board: Array = []
 var board_kind: String = "free"
+var refresh_min: int = 192  # mock clock: minutes until the board refreshes (cadence: #12 tuning)
 var signed: Array = []
 
 var ledger: Array = [
@@ -151,6 +152,10 @@ func _init(seed: int = 115) -> void:
 
 
 # --- Saloon ------------------------------------------------------------------
+func refresh_text() -> String:
+	return "%dh %02dm" % [refresh_min / 60, refresh_min % 60]
+
+
 func _candidate(grade: int, origin: String) -> Dictionary:
 	# 0012: Origin baseline, ±2 roll per stat, +5 / +10 total at 2★ / 3★.
 	var base: Array = ORIGIN_BASE[origin]

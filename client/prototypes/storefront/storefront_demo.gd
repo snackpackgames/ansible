@@ -24,30 +24,29 @@ func tap(key: String, after: float = 1.2) -> void:
 func run(p_ui: Node, quit_after: bool) -> void:
 	ui = p_ui
 	await _wait(2.0)
-	# 1. Saloon: odds one tap away, pity visible
-	await tap("odds", 4.5)
-	await tap("modal_back", 1.2)
+	# 1. Saloon: page the free board, then open NEW DRIFTERS and its odds
+	await tap("carousel_next", 1.8)
+	await tap("new_drifters", 2.5)
+	await tap("odds", 4.0)
+	await tap("modal_back", 2.0)  # back to the NEW DRIFTERS sheet
 	# 2. A dry Beacon board fills the pity, the next one is a sure 3★
 	ui.be.rng.seed = 3
 	ui.be.pity = 3
-	ui.render(false)
-	await _wait(0.8)
-	ui._btn["use_beacon"].emit_signal("pressed")
-	await _wait(0.4)
-	# (force a dry board for the demo so the guarantee shows)
+	ui._open_new_drifters()
+	await _wait(1.5)
 	ui.be.beacons += 1
-	ui.be.pity = 3
-	ui._use_beacon(false, "", true)
-	await _wait(3.0)
-	await tap("use_beacon", 3.5)
+	ui._use_beacon(false, "", true)  # forced dry board for the demo
+	await _wait(2.5)
+	await tap("new_drifters", 2.5)  # pity line now reads "Next one: guaranteed 3★"
+	await tap("use_beacon", 3.0)
 	# Carousel: page through the board, sign the guaranteed 3★
 	for i in range(3):
 		if ui.be.board[ui.carousel_idx]["grade"] == 3 and not ui.be.board[ui.carousel_idx]["signed"]:
 			await tap("sign", 2.0)
 			break
 		await tap("carousel_next", 2.2)
-	await tap("carousel_prev", 2.0)
-	# Tuned Beacon: Origin picker shows the locked Origin
+	# Tuned Beacon: the inline Origin picker shows the locked Origin
+	await tap("new_drifters", 1.6)
 	await tap("use_tuned", 2.5)
 	await tap("origin_Signal Mystic", 3.0)
 	# 3. Trading Post: sale item + try-on
@@ -112,15 +111,18 @@ func shots(p_ui: Node, dir: String) -> void:
 	var tag := "%dx%d" % [vp.x, vp.y]
 	var steps := [
 		["saloon", func() -> void: pass],
-		["odds", func() -> void: ui._open_odds()],
+		["new_drifters", func() -> void: ui._open_new_drifters()],
+		["odds", func() -> void: ui._open_odds(true)],
 		["beacon_board", func() -> void:
 			ui.close_modal()
 			ui.be.pity = 4
 			ui._use_beacon(false, "")],
 		["beacon_board_next", func() -> void: ui.step_carousel(1)],
 		["tuned_picker", func() -> void:
-			ui.tuned_picker_open = true
-			ui.render(false)],
+			ui._open_new_drifters()
+			await ui.get_tree().create_timer(0.8).timeout
+			ui._btn["use_tuned"].emit_signal("tapped")],
+		["tuned_board", func() -> void: ui._use_beacon(true, "Signal Mystic")],
 		["trading", func() -> void: ui.go("trading")],
 		["trading_detail_bundle", func() -> void:
 			ui.sel_item = "bundle_outfitter"
