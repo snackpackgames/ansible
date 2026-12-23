@@ -297,6 +297,7 @@ func _drifter_carousel(narrow: bool) -> Control:
 	var c: Dictionary = be.board[carousel_idx]
 	var panel := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
 	panel.name = "Carousel"
+	_carousel = panel
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var v := InkKit.vbox(6 if compact else 10)
@@ -523,6 +524,7 @@ func _use_beacon(tuned: bool, origin: String, force_dry: bool = false) -> void:
 ## Board refresh: the whole carousel fades out, the new board is rolled, then the
 ## carousel fades back in on drifter 1. Reduced Motion: a 0.10s cross-fade each way.
 var _refreshing: bool = false
+var _carousel: Control  # the live carousel panel (render() queue_frees the old one a frame late)
 
 
 func _refresh_board(roll: Callable) -> void:
@@ -530,8 +532,8 @@ func _refresh_board(roll: Callable) -> void:
 		return
 	_refreshing = true
 	close_modal()
-	var old := find_child("Carousel", true, false) as Control
-	if old:
+	var old := _carousel
+	if is_instance_valid(old):
 		var d_out := 0.10 if InkKit.reduced_motion else 0.35
 		var out := old.create_tween()
 		out.tween_property(old, "modulate:a", 0.0, d_out).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
@@ -544,8 +546,8 @@ func _refresh_board(roll: Callable) -> void:
 	carousel_idx = 0
 	carousel_dir = 0
 	render(false)
-	var fresh := find_child("Carousel", true, false) as Control
-	if fresh:
+	var fresh := _carousel
+	if is_instance_valid(fresh) and fresh != old:
 		fresh.modulate.a = 0.0
 		var d_in := 0.10 if InkKit.reduced_motion else 0.65
 		var tw := fresh.create_tween()
