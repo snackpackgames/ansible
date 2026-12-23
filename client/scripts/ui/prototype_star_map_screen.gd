@@ -17,6 +17,7 @@ var model: PrototypeStarMapModel
 var switcher: PrototypeStarMapSwitcher
 var current_variant: String = "D"
 var phone_sim_mode: bool = false
+var crew_panel_expanded: bool = false
 
 var _backdrop: ColorRect
 var _device_bezel: PanelContainer
@@ -101,6 +102,8 @@ func _parse_cli_args() -> void:
 			model.set_jury_rigged(true)
 		elif a == "--compact" or a == "--phone":
 			phone_sim_mode = true
+		elif a == "--crew":
+			crew_panel_expanded = true
 		elif a.begins_with("--select="):
 			select_arg = a.substr(9)
 		elif a == "--confirm":
@@ -250,12 +253,66 @@ func _rest_label() -> String:
 	return "REST %s · 1 Cycle" % pct
 
 
-func _make_ship_art(w: float, h: float) -> PrototypeShipArtwork:
+func _make_ship_art(w: float, h: float, full_bleed: bool = false) -> PrototypeShipArtwork:
 	var art := PrototypeShipArtwork.new()
 	art.custom_minimum_size = Vector2(w, h)
 	art.ship_id = String(model.get_ship()["id"])
 	art.jury_rigged = model.jury_rigged
+	art.full_bleed = full_bleed
+	if full_bleed:
+		art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	return art
+
+
+func _get_mock_crew() -> Array[Dictionary]:
+	# Scales Squad HP proportionally with model.squad_hp_pct so REST updates bars live!
+	var s := float(model.squad_hp_pct) / 82.0
+	return [
+		{
+			"name": "Y33-H4W",
+			"role": "Gunslinger",
+			"origin": "yeehaw",
+			"hp": mini(110, int(round(92.0 * s))),
+			"hp_max": 110,
+			"mp": 34,
+			"mp_max": 40,
+			"status": "",
+			"guest": false,
+		},
+		{
+			"name": "Signal Mystic",
+			"role": "Shaman",
+			"origin": "mystic",
+			"hp": mini(95, int(round(68.0 * s))),
+			"hp_max": 95,
+			"mp": 48,
+			"mp_max": 60,
+			"status": "Injured",
+			"guest": false,
+		},
+		{
+			"name": "Indemnitor",
+			"role": "Vanguard",
+			"origin": "indemnitor",
+			"hp": mini(140, int(round(122.0 * s))),
+			"hp_max": 140,
+			"mp": 26,
+			"mp_max": 35,
+			"status": "",
+			"guest": false,
+		},
+		{
+			"name": "Vex (Guest)",
+			"role": "Bounty Hunter",
+			"origin": "cyber",
+			"hp": mini(100, int(round(95.0 * s))),
+			"hp_max": 100,
+			"mp": 40,
+			"mp_max": 45,
+			"status": "Guest",
+			"guest": true,
+		},
+	]
 
 
 # ==============================================================================
@@ -796,12 +853,16 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 
 
 # ==============================================================================
-# VARIANT D: Hybrid Frontier (Variant B top bar + Fuel Pips + Threat Warning
-#            Panel + Variant A node-anchored floating Popover Info Panel)
+# VARIANT D: Hybrid Frontier (Full-bleed Ship + Hull HP Bar + Fuel Pips |
+#            Dedicated Threat Warning Wheel | Collapsible Slide-Out Crew Status |
+#            Node-Anchored Popover | Mobile Vertical Stack)
 # ==============================================================================
 var _d_top_row: HBoxContainer
+var _d_mobile_stack: VBoxContainer
 var _d_ship_slot: Control
 var _d_threat_slot: Control
+var _d_crew_slot: VBoxContainer
+var _d_crew_cards_box: VBoxContainer
 var _d_actions_slot: Control
 var _d_bottom_left_slot: Control
 var _d_popover_panel: PanelContainer
@@ -810,27 +871,38 @@ func _build_variant_d_skeleton() -> void:
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas.show_diegetic_halo = false
 	_canvas.popover_tether_active = false
-	_canvas.safe_focus_margin_top = 86.0 if not phone_sim_mode else 104.0
+	_canvas.safe_focus_margin_top = 88.0 if not phone_sim_mode else 100.0
 	_canvas.safe_focus_margin_bottom = 54.0 if not phone_sim_mode else 16.0
-	_canvas.safe_focus_margin_left = 0.0
+	_canvas.safe_focus_margin_left = 260.0 if (not phone_sim_mode and crew_panel_expanded) else 0.0
 	_canvas.safe_focus_margin_right = 0.0
 	_variant_root.add_child(_canvas)
 
 	if phone_sim_mode:
-		# Compact phone: Ship card top-left, Actions top-right, Threat Warning neatly under Ship card
-		_d_ship_slot = Control.new()
-		_d_ship_slot.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_d_ship_slot.offset_left = 10
-		_d_ship_slot.offset_top = 8
-		_d_ship_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_variant_root.add_child(_d_ship_slot)
+		# Mobile Landscape: clean vertical stack on the left (zero overlap!) + compact actions top-right
+		_d_mobile_stack = VBoxContainer.new()
+		_d_mobile_stack.name = "MobileHudStack"
+		_d_mobile_stack.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		_d_mobile_stack.offset_left = 10
+		_d_mobile_stack.offset_right = 278
+		_d_mobile_stack.offset_top = 8
+		_d_mobile_stack.offset_bottom = -10
+		_d_mobile_stack.add_theme_constant_override("separation", 6)
+		_d_mobile_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_mobile_stack)
 
-		_d_threat_slot = Control.new()
-		_d_threat_slot.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_d_threat_slot.offset_left = 10
-		_d_threat_slot.offset_top = 82
+		_d_ship_slot = VBoxContainer.new()
+		_d_ship_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_mobile_stack.add_child(_d_ship_slot)
+
+		_d_threat_slot = VBoxContainer.new()
 		_d_threat_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_variant_root.add_child(_d_threat_slot)
+		_d_mobile_stack.add_child(_d_threat_slot)
+
+		_d_crew_slot = VBoxContainer.new()
+		_d_crew_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_d_crew_slot.add_theme_constant_override("separation", 5)
+		_d_crew_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_mobile_stack.add_child(_d_crew_slot)
 
 		_d_actions_slot = HBoxContainer.new()
 		_d_actions_slot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -842,8 +914,21 @@ func _build_variant_d_skeleton() -> void:
 		_d_actions_slot.add_theme_constant_override("separation", 6)
 		_d_actions_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_variant_root.add_child(_d_actions_slot)
+
+		_d_bottom_left_slot = HBoxContainer.new()
+		_d_bottom_left_slot.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_d_bottom_left_slot.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_d_bottom_left_slot.offset_left = -260
+		_d_bottom_left_slot.offset_right = -10
+		_d_bottom_left_slot.offset_top = -42
+		_d_bottom_left_slot.offset_bottom = -10
+		_d_bottom_left_slot.alignment = BoxContainer.ALIGNMENT_END
+		_d_bottom_left_slot.add_theme_constant_override("separation", 6)
+		_d_bottom_left_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_bottom_left_slot)
 	else:
-		# Wide desktop: unified floating top row (Ship+Fuel left | Threat Warning center | Actions right)
+		# Wide Desktop: unified top row (Ship+HP+Fuel left | Warning Threat center | Actions right)
+		# + left-side Crew Status toggle & slide-out member cards
 		_d_top_row = HBoxContainer.new()
 		_d_top_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
 		_d_top_row.offset_left = 12
@@ -877,54 +962,84 @@ func _build_variant_d_skeleton() -> void:
 		_d_actions_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_d_top_row.add_child(_d_actions_slot)
 
-	_d_bottom_left_slot = HBoxContainer.new()
-	_d_bottom_left_slot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_d_bottom_left_slot.offset_left = 12
-	_d_bottom_left_slot.offset_right = 500
-	_d_bottom_left_slot.offset_top = -98 if not phone_sim_mode else -46
-	_d_bottom_left_slot.offset_bottom = -52 if not phone_sim_mode else -10
-	_d_bottom_left_slot.add_theme_constant_override("separation", 6)
-	_d_bottom_left_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_variant_root.add_child(_d_bottom_left_slot)
+		_d_crew_slot = VBoxContainer.new()
+		_d_crew_slot.name = "CrewStatusSection"
+		_d_crew_slot.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		_d_crew_slot.offset_left = 12
+		_d_crew_slot.offset_right = 296
+		_d_crew_slot.offset_top = 98
+		_d_crew_slot.offset_bottom = -104
+		_d_crew_slot.add_theme_constant_override("separation", 6)
+		_d_crew_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_crew_slot)
+
+		_d_bottom_left_slot = HBoxContainer.new()
+		_d_bottom_left_slot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_d_bottom_left_slot.offset_left = 12
+		_d_bottom_left_slot.offset_right = 500
+		_d_bottom_left_slot.offset_top = -96
+		_d_bottom_left_slot.offset_bottom = -52
+		_d_bottom_left_slot.add_theme_constant_override("separation", 6)
+		_d_bottom_left_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_bottom_left_slot)
 
 	_d_popover_panel = null
+
+
+func _make_full_bleed_panel(bg_col: Color, border_col: Color) -> PanelContainer:
+	## Panel with zero outer margins so leading artwork/icons extend flush to panel edges.
+	var p := PanelContainer.new()
+	p.clip_contents = true
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_col
+	sb.border_color = border_col
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+
+func _pad_box(child: Control, l: int, r: int, t: int, b: int) -> MarginContainer:
+	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m.add_theme_constant_override("margin_left", l)
+	m.add_theme_constant_override("margin_right", r)
+	m.add_theme_constant_override("margin_top", t)
+	m.add_theme_constant_override("margin_bottom", b)
+	m.add_child(child)
+	return m
 
 
 func _refresh_variant_d() -> void:
 	_clear_children(_d_ship_slot)
 	_clear_children(_d_threat_slot)
+	_clear_children(_d_crew_slot)
 	_clear_children(_d_actions_slot)
 	_clear_children(_d_bottom_left_slot)
 	if is_instance_valid(_d_popover_panel):
 		_d_popover_panel.queue_free()
 		_d_popover_panel = null
 
-	# 1. Top-Left Ship Diagnostics + FUEL: Horizontal Pips Gauge (Variant B style)
+	# 1. Ship Diagnostics Panel — full-bleed Ship Artwork + Hull HP Bar + FUEL: Pips
 	var ship := model.get_ship()
-	var ship_card := PanelContainer.new()
-	var s_sb := StyleBoxFlat.new()
-	s_sb.bg_color = Color(0.055, 0.051, 0.070, 0.94)
 	var s_border: Color = _pal()["danger"] if (model.jury_rigged or model.jumps_remaining <= 2) else _pal()["primary"]
-	s_sb.border_color = Color(s_border.r, s_border.g, s_border.b, 0.78)
-	s_sb.set_border_width_all(1)
-	s_sb.set_corner_radius_all(4)
-	s_sb.content_margin_left = 8
-	s_sb.content_margin_right = 12
-	s_sb.content_margin_top = 6
-	s_sb.content_margin_bottom = 6
-	ship_card.add_theme_stylebox_override("panel", s_sb)
+	var ship_card := _make_full_bleed_panel(Color(0.055, 0.051, 0.070, 0.94), Color(s_border.r, s_border.g, s_border.b, 0.78))
 	_d_ship_slot.add_child(ship_card)
 
 	var sh_hb := HBoxContainer.new()
-	sh_hb.add_theme_constant_override("separation", 10)
-	sh_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	sh_hb.add_theme_constant_override("separation", 0)
 	ship_card.add_child(sh_hb)
 
-	sh_hb.add_child(_make_ship_art(62 if phone_sim_mode else 78, 40 if phone_sim_mode else 50))
+	# Full-bleed ship artwork flush to top, left, and bottom panel edges
+	sh_hb.add_child(_make_ship_art(68 if phone_sim_mode else 88, 56 if phone_sim_mode else 72, true))
 
 	var sh_vb := VBoxContainer.new()
-	sh_vb.add_theme_constant_override("separation", 3)
-	sh_hb.add_child(sh_vb)
+	sh_vb.add_theme_constant_override("separation", 3 if phone_sim_mode else 4)
+	sh_hb.add_child(_pad_box(sh_vb, 9, 10, 5, 5))
 
 	var name_row := HBoxContainer.new()
 	name_row.add_theme_constant_override("separation", 8)
@@ -936,10 +1051,17 @@ func _refresh_variant_d() -> void:
 	))
 	if not phone_sim_mode:
 		name_row.add_child(_make_label(
-			"%d/%d WU · %d Intel · %d%% HP" % [model.cargo_used, model.cargo_max, model.intel_banked, model.squad_hp_pct],
+			"%d/%d WU · %d Intel" % [model.cargo_used, model.cargo_max, model.intel_banked],
 			"MicroChrome",
 			_pal()["text_secondary"]
 		))
+
+	# Ship Hull HP bar labeled directly on top
+	var ship_hp_cur := 48 if model.jury_rigged else 92
+	var ship_hp_col: Color = _pal()["danger"] if ship_hp_cur <= 50 else _pal()["buff"]
+	var ship_hp_bar := WIDGETS.LabeledVitalBar.new()
+	ship_hp_bar.setup("HULL", ship_hp_cur, 100, ship_hp_col, phone_sim_mode, 160.0 if phone_sim_mode else 210.0)
+	sh_vb.add_child(ship_hp_bar)
 
 	# Horizontal FUEL: pips gauge (filled = available, empty = used capacity)
 	var fuel_gauge := WIDGETS.FuelPipsGauge.new()
@@ -947,40 +1069,29 @@ func _refresh_variant_d() -> void:
 	fuel_gauge.setup(model.jumps_remaining, model.jumps_max, preview_spend, phone_sim_mode)
 	sh_vb.add_child(fuel_gauge)
 
-	if phone_sim_mode:
-		sh_vb.add_child(_make_label(
-			"%d/%d WU · %d Intel · %d%% HP" % [model.cargo_used, model.cargo_max, model.intel_banked, model.squad_hp_pct],
-			"MicroChrome",
-			_pal()["text_secondary"]
-		))
-
-	# 2. Dedicated WARNING Threat Panel (caution icon + thumbnail + name + threat level + circular clock wheel)
-	var threat_panel := PanelContainer.new()
-	var t_sb := StyleBoxFlat.new()
-	t_sb.bg_color = Color(0.085, 0.042, 0.065, 0.95)
+	# 2. Dedicated WARNING Threat Panel — full-bleed Thumbnail + Threat Level + Circular Clock Wheel
 	var t_accent: Color = _pal()["danger"] if model.threat_clock <= 3 else _pal()["secondary"]
-	t_sb.border_color = Color(t_accent.r, t_accent.g, t_accent.b, 0.85)
-	t_sb.set_border_width_all(1)
-	t_sb.set_corner_radius_all(4)
-	t_sb.content_margin_left = 8
-	t_sb.content_margin_right = 10
-	t_sb.content_margin_top = 6
-	t_sb.content_margin_bottom = 6
-	threat_panel.add_theme_stylebox_override("panel", t_sb)
+	var threat_panel := _make_full_bleed_panel(Color(0.085, 0.042, 0.065, 0.95), Color(t_accent.r, t_accent.g, t_accent.b, 0.85))
 	_d_threat_slot.add_child(threat_panel)
 
 	var th_hb := HBoxContainer.new()
-	th_hb.add_theme_constant_override("separation", 10)
-	th_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	th_hb.add_theme_constant_override("separation", 0)
 	threat_panel.add_child(th_hb)
 
+	# Full-bleed threat thumbnail flush to panel edges
 	var thumb := WIDGETS.ThreatThumbnail.new()
-	thumb.setup(3, phone_sim_mode)
+	thumb.setup(3, phone_sim_mode, true)
 	th_hb.add_child(thumb)
 
+	var th_body := HBoxContainer.new()
+	th_body.add_theme_constant_override("separation", 8)
+	th_body.alignment = BoxContainer.ALIGNMENT_CENTER
+	th_hb.add_child(_pad_box(th_body, 9, 9, 5, 5))
+
 	var th_info := VBoxContainer.new()
+	th_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	th_info.add_theme_constant_override("separation", 1)
-	th_hb.add_child(th_info)
+	th_body.add_child(th_info)
 
 	th_info.add_child(_make_label("⚠ WARNING", "MicroChrome", t_accent))
 	th_info.add_child(_make_label("Void Raider Raid", "HeaderSlab", _pal()["text_primary"]))
@@ -988,9 +1099,43 @@ func _refresh_variant_d() -> void:
 
 	var wheel := WIDGETS.ThreatClockWheel.new()
 	wheel.setup(model.threat_clock, 12, "Cycles", phone_sim_mode)
-	th_hb.add_child(wheel)
+	th_body.add_child(wheel)
 
-	# 3. Top-Right Controls (Zoom + contextual REST + EXTRACT / ABORT)
+	# 3. Left-Side Crew Status Section (Hide/Show toggle + slide-out member vital cards)
+	var crew := _get_mock_crew()
+	var toggle_btn := _make_cta(
+		("CREW STATUS (%d)  ▾" % crew.size()) if crew_panel_expanded else ("CREW STATUS (%d)  ▸" % crew.size()),
+		crew_panel_expanded,
+		42 if phone_sim_mode else 48
+	)
+	toggle_btn.custom_minimum_size.x = 200 if phone_sim_mode else 232
+	toggle_btn.pressed.connect(func() -> void:
+		crew_panel_expanded = not crew_panel_expanded
+		_canvas.safe_focus_margin_left = 260.0 if (not phone_sim_mode and crew_panel_expanded) else 0.0
+		_refresh_variant_d()
+		if crew_panel_expanded and is_instance_valid(_d_crew_cards_box) and not AccessibilitySettings.reduced_motion:
+			_animate_crew_slide_in(_d_crew_cards_box)
+	)
+	_d_crew_slot.add_child(toggle_btn)
+
+	if crew_panel_expanded:
+		var crew_scroll := ScrollContainer.new()
+		crew_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		crew_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		crew_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_d_crew_slot.add_child(crew_scroll)
+
+		_d_crew_cards_box = VBoxContainer.new()
+		_d_crew_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_d_crew_cards_box.add_theme_constant_override("separation", 6)
+		crew_scroll.add_child(_d_crew_cards_box)
+
+		for member in crew:
+			_d_crew_cards_box.add_child(_build_crew_member_card(member))
+	else:
+		_d_crew_cards_box = null
+
+	# 4. Top-Right Controls (Zoom + contextual REST + EXTRACT / ABORT)
 	_d_actions_slot.add_child(_make_zoom_cluster())
 	if _can_rest_here():
 		var rest_btn := _make_cta("REST · 1 Cycle", false, 48)
@@ -1001,10 +1146,10 @@ func _refresh_variant_d() -> void:
 	ext_btn.pressed.connect(func() -> void: model.extract_or_abort())
 	_d_actions_slot.add_child(ext_btn)
 
-	# 4. Bottom-left active capabilities strip
+	# 5. Active Ship capabilities strip
 	_d_bottom_left_slot.add_child(_make_capabilities_strip())
 
-	# 5. Node-Anchored Floating Popover Info Panel (ONLY when a node is selected!)
+	# 6. Node-Anchored Floating Popover Info Panel (ONLY when a node is selected!)
 	if model.selected_node_id.is_empty():
 		_canvas.popover_tether_active = false
 		return
@@ -1014,7 +1159,7 @@ func _refresh_variant_d() -> void:
 	pop.opaque_override = true
 	pop.name = "SelectedNodePopover"
 	pop.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	pop.custom_minimum_size = Vector2(246 if phone_sim_mode else 284, 0)
+	pop.custom_minimum_size = Vector2(236 if phone_sim_mode else 284, 0)
 	_variant_root.add_child(pop)
 	_d_popover_panel = pop
 
@@ -1047,6 +1192,62 @@ func _refresh_variant_d() -> void:
 	call_deferred("_position_variant_d_popover")
 
 
+func _build_crew_member_card(member: Dictionary) -> Control:
+	var is_guest := bool(member["guest"])
+	var status_txt := String(member["status"])
+	var accent: Color = _pal()["secondary"] if status_txt == "Injured" else (_pal()["primary"] if is_guest else _pal()["buff"])
+	var card := _make_full_bleed_panel(Color(0.055, 0.051, 0.072, 0.94), Color(accent.r, accent.g, accent.b, 0.65))
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 0)
+	card.add_child(hb)
+
+	# Full-bleed Drifter portrait flush to left/top/bottom edges of the card
+	var portrait := WIDGETS.DrifterPortrait.new()
+	portrait.setup(String(member["origin"]), accent, is_guest, phone_sim_mode)
+	hb.add_child(portrait)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	hb.add_child(_pad_box(vb, 8, 8, 5, 5))
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	vb.add_child(top)
+	var nm := _make_label(String(member["name"]), "BodySans", _pal()["text_primary"])
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(nm)
+	var tag := status_txt if not status_txt.is_empty() else String(member["role"])
+	top.add_child(_make_label(tag, "MicroChrome", _pal()["danger"] if status_txt == "Injured" else _pal()["text_secondary"]))
+
+	var hp_cur := int(member["hp"])
+	var hp_max := int(member["hp_max"])
+	var hp_ratio := float(hp_cur) / float(maxi(1, hp_max))
+	var hp_col: Color = _pal()["danger"] if hp_ratio <= 0.45 else (_pal()["secondary"] if hp_ratio <= 0.72 else _pal()["buff"])
+	var hp_bar := WIDGETS.LabeledVitalBar.new()
+	hp_bar.setup("HP", hp_cur, hp_max, hp_col, phone_sim_mode, 140.0 if phone_sim_mode else 186.0)
+	vb.add_child(hp_bar)
+
+	var mp_bar := WIDGETS.LabeledVitalBar.new()
+	mp_bar.setup("MP", int(member["mp"]), int(member["mp_max"]), _pal()["primary"], phone_sim_mode, 140.0 if phone_sim_mode else 186.0)
+	vb.add_child(mp_bar)
+
+	return card
+
+
+func _animate_crew_slide_in(box: VBoxContainer) -> void:
+	var cards := box.get_children()
+	for i in range(cards.size()):
+		var c := cards[i] as Control
+		c.modulate.a = 0.0
+		var target_x := c.position.x
+		c.position.x = target_x - 36.0
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(c, "modulate:a", 1.0, 0.24).set_delay(i * 0.05)
+		tw.tween_property(c, "position:x", target_x, 0.28).set_delay(i * 0.05).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
 func _position_variant_d_popover() -> void:
 	if _canvas == null or not is_instance_valid(_d_popover_panel) or model.selected_node_id.is_empty():
 		if _canvas != null:
@@ -1056,15 +1257,16 @@ func _position_variant_d_popover() -> void:
 	var n: Dictionary = model.nodes[model.selected_node_id]
 	var sp := _canvas.world_to_screen(n["pos"])
 	var min_sz := _d_popover_panel.get_combined_minimum_size()
-	var pop_sz := Vector2(maxf(min_sz.x, 246.0 if phone_sim_mode else 284.0), min_sz.y)
+	var pop_sz := Vector2(maxf(min_sz.x, 236.0 if phone_sim_mode else 284.0), min_sz.y)
 
 	var stage_sz := _stage.size
-	var gap := 38.0
-	var place_left := (sp.x + gap + pop_sz.x > stage_sz.x - 14.0)
+	var gap := 36.0
+	var left_guard := 288.0 if phone_sim_mode else (304.0 if crew_panel_expanded else 12.0)
+	var place_left := (sp.x + gap + pop_sz.x > stage_sz.x - 14.0) and (sp.x - gap - pop_sz.x >= left_guard)
 	var px := (sp.x - gap - pop_sz.x) if place_left else (sp.x + gap)
-	px = clampf(px, 12.0, maxf(12.0, stage_sz.x - pop_sz.x - 12.0))
+	px = clampf(px, left_guard, maxf(left_guard, stage_sz.x - pop_sz.x - 12.0))
 
-	var top_floor := (68.0 if px > 275.0 else 152.0) if phone_sim_mode else 92.0
+	var top_floor := 64.0 if phone_sim_mode else 96.0
 	var bottom_ceil := stage_sz.y - (10.0 if phone_sim_mode else 58.0)
 
 	var py := sp.y - pop_sz.y * 0.5
@@ -1073,7 +1275,6 @@ func _position_variant_d_popover() -> void:
 	_d_popover_panel.position = Vector2(px, py)
 	_d_popover_panel.size = pop_sz
 
-	# Update canvas tether endpoint pointing cleanly to the facing edge of the popover
 	var edge_x := (px + pop_sz.x) if place_left else px
 	var edge_y := clampf(sp.y, py + 24.0, py + pop_sz.y - 24.0)
 	_canvas.popover_tether_target = Vector2(edge_x, edge_y)

@@ -6,6 +6,7 @@ extends Control
 
 var ship_id: String = "dustrunner_t1" : set = set_ship_id
 var jury_rigged: bool = false : set = set_jury_rigged
+var full_bleed: bool = false : set = set_full_bleed
 var _time: float = 0.0
 
 
@@ -21,6 +22,11 @@ func set_ship_id(val: String) -> void:
 
 func set_jury_rigged(val: bool) -> void:
 	jury_rigged = val
+	queue_redraw()
+
+
+func set_full_bleed(val: bool) -> void:
+	full_bleed = val
 	queue_redraw()
 
 
@@ -42,25 +48,28 @@ func _draw() -> void:
 	var hull_fill := Color(0.14, 0.13, 0.17, 1.0)
 	var hull_shade := Color(0.08, 0.08, 0.11, 1.0)
 
-	# Blueprint frame
-	draw_rect(rect, Color(0.05, 0.05, 0.08, 0.94), true)
+	# Blueprint backdrop (full-bleed fills edge-to-edge with no border; legacy keeps framed border)
+	draw_rect(rect, Color(0.08, 0.06, 0.13, 1.0) if full_bleed else Color(0.05, 0.05, 0.08, 0.94), true)
 	# Subtle horizontal blueprint scanlines
-	var scan_col := Color(hull_accent.r, hull_accent.g, hull_accent.b, 0.06)
+	var scan_col := Color(hull_accent.r, hull_accent.g, hull_accent.b, 0.08 if full_bleed else 0.06)
 	var sy := 4.0
 	while sy < size.y:
-		draw_line(Vector2(2, sy), Vector2(size.x - 2, sy), scan_col, 1.0)
+		draw_line(Vector2(0 if full_bleed else 2, sy), Vector2(size.x if full_bleed else size.x - 2, sy), scan_col, 1.0)
 		sy += 5.0
-	draw_rect(rect, Color(hull_accent.r, hull_accent.g, hull_accent.b, 0.55), false, 1.2)
 
-	# Corner registration ticks
-	var t := 5.0
-	draw_line(Vector2(0, t), Vector2(0, 0), hull_accent, 1.6)
-	draw_line(Vector2(0, 0), Vector2(t, 0), hull_accent, 1.6)
-	draw_line(Vector2(size.x - t, size.y), Vector2(size.x, size.y), hull_accent, 1.6)
-	draw_line(Vector2(size.x, size.y - t), Vector2(size.x, size.y), hull_accent, 1.6)
+	if not full_bleed:
+		draw_rect(rect, Color(hull_accent.r, hull_accent.g, hull_accent.b, 0.55), false, 1.2)
+		var t := 5.0
+		draw_line(Vector2(0, t), Vector2(0, 0), hull_accent, 1.6)
+		draw_line(Vector2(0, 0), Vector2(t, 0), hull_accent, 1.6)
+		draw_line(Vector2(size.x - t, size.y), Vector2(size.x, size.y), hull_accent, 1.6)
+		draw_line(Vector2(size.x, size.y - t), Vector2(size.x, size.y), hull_accent, 1.6)
+	else:
+		# Soft radial glow behind full-bleed ship silhouette
+		draw_circle(size * 0.5, minf(size.x, size.y) * 0.46, Color(hull_accent.r, hull_accent.g, hull_accent.b, 0.11))
 
 	var c := size * 0.5
-	var sc := minf(size.x / 78.0, size.y / 48.0)
+	var sc := minf(size.x / (68.0 if full_bleed else 78.0), size.y / (40.0 if full_bleed else 48.0))
 	var thrust_pulse := 1.0 if AccessibilitySettings.reduced_motion else (0.72 + 0.28 * sin(_time * (14.0 if jury_rigged else 6.0)))
 
 	match ship_id:
