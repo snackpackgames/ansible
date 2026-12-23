@@ -12,10 +12,28 @@ schedule: "0 2 * * *"
 environment: default
 
 runtime:
-  model: gemini-3.5-flash-lite
+  # flash-lite skipped the implement step entirely on #134/#138 (~5k output tokens over
+  # 100+ steps, no code written). Use the factory's standard model for implementation.
+  model: gemini-3.8-flash
   max_total_tokens: 400000
   max_cumulative_tokens: 2500000
-  execution_timeout_seconds: 1800
+  # 1800s cut off run 51393267862 while it was opening its PR. The provider maximum is 3600;
+  # keep this below the scheduled-implement job timeout in agent-factory.yml (60 min).
+  execution_timeout_seconds: 3000
+
+objective:
+  goal: Implement one unblocked ready-for-agent issue as a working change, and open a PR that describes exactly that change.
+  done_when:
+    - The diff implements the issue's "What to build" items and adds no placeholder files. It changes code, scene, test, or config files, unless the issue asks only for documentation and the branch is docs/<n>-<slug>.
+    - Every claim in the PR summary matches a change in the diff, and any part of the issue that was not implemented is listed under "Not done".
+    - "`bash scripts/test.sh` was run after the change, and every suite that could not run in the sandbox (for example Godot GUT tests without a Godot binary) is named with the reason."
+  out_of_scope:
+    - Placeholder, marker, or "verified" files, empty commits, or whitespace edits made only so the branch differs from master.
+    - Opening a PR when no implementation was written. Comment on the issue and unassign yourself instead.
+
+verify:
+  - name: substantive-diff
+    run: bash scripts/agent_pr_substance.sh
 
 prompt:
   template: home://prompts/implement-routine.template.md
@@ -32,5 +50,13 @@ prompt:
       - Read `GLOSSARY.md`, `docs/agents/domain.md`, `docs/agents/triage-labels.md`, `documentation/adr/0001-godot-nakama-rust-wasm-stack.md`, and relevant files under `documentation/wayfinder/resolutions/` before changing combat simulation, server RPCs, or Godot client architecture.
       - Keep the `sim-core/` Rust simulation deterministic, pass `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, and verify the WASM + Go bridge (`bash scripts/build_wasm.sh` builds gitignored `server/assets/sim_core.wasm` for Go tests; keep tracked files clean for CI's `git diff --exit-code` check).
       - Never create nested git worktrees inside `/workspace/repo` (Godot recursively scans subdirectories).
-      - **Token & speed discipline (persistent sandbox):** Toolchains (`cargo`, `rustup`, `wasm32-unknown-unknown`, `go`) and gitignored `sim-core/target/` are pre-warmed—do NOT run `git clean -fdx` or reinstall toolchains unless missing. Keep command output compact (`cargo test -q`, `go test ./...`, pipe verbose output through `tail -n 60`) and edit files cleanly in minimal turns.
+      - **Token & speed discipline (persistent sandbox):** Toolchains (`cargo`, `rustup`, `wasm32-unknown-unknown`, `go`) and gitignored `sim-core/target/` are pre-warmed (Rust lives in `/opt/cargo` and `/opt/rustup`)—do NOT run `git clean -fdx` or reinstall toolchains. If `cargo --version` fails, reinstall once with `CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup` (never under `/root`, which is wiped between runs); if that fails, report it and move on. Keep command output compact (`cargo test -q`, `go test ./...`, pipe verbose output through `tail -n 60`) and edit files cleanly in minimal turns.
+      - **No hollow PRs.** Write the implementation before you push. If creating the PR fails with HTTP 422 ("No commits between"), your branch has no changes: go back and implement the issue, or stop. Never create placeholder, marker, or "verified" files, empty commits, or whitespace edits to make a branch differ from `master`.
+      - **Time limit.** The run is killed 50 minutes after it starts. Record the start time with `date` first. If the implementation is not ready to test after 35 minutes, take the "Stopping" path below instead of opening a PR.
+      - **Leftover branches.** Before creating your branch, run `git ls-remote --heads origin '*/<n>-*'`. If a branch for the issue already exists, it belongs to an earlier closed attempt: never check it out, pull, rebase onto, or force-push it. Branch from `origin/master` under a new name such as `feat/<n>-<slug>-2`.
+      - **The PR body describes the diff, not the issue.** Before opening the PR, run `git diff --stat origin/master...HEAD` and write the summary from that output. List every part of the issue you did not implement under a "Not done" heading.
+      - **Stopping is a valid outcome.** If you cannot implement the issue in this run (too large, a toolchain is missing, or the spec is unclear), comment on the issue with what you got done and what blocked you, unassign yourself, delete any branch you pushed, and stop without opening a PR.
+      - Name the branch `docs/<n>-<slug>` only when the issue asks for documentation alone; otherwise use `feat/`, `fix/`, `chore/`, or `refactor/`. A documentation-only diff fails on any other branch.
+      - Run `bash scripts/agent_pr_substance.sh` before pushing; it must pass. CI runs the same check on agent PRs and blocks the merge if it fails.
+      - **Godot.** Godot 4.7.2 is installed at `/usr/local/bin/godot`, so run the GUT tests for any change under `client/`. First run `godot --headless --path client --import`: the class cache persists between runs, and `scripts/test.sh` does not refresh it for new `class_name` scripts or assets. Importing can rewrite `.import` files; before committing, restore any that belong to assets you did not change.
       - `bash scripts/test.sh` runs Rust, WASM, Go, and Godot GUT headless tests (skipping Godot without `--strict` if Godot 4.5+ is absent in the sandbox). Include a concise summary, exact test output (explicitly noting if Godot headless tests could not run in the sandbox), and `Closes #<n>` in the PR body.
