@@ -32,6 +32,7 @@ var toast_text: String = ""
 
 var compact: bool = false
 var _backdrop: Control
+var _saloon3d: SaloonScene  # persistent 3D room behind the Saloon screen
 var _ui: Control  # rebuilt
 var _modal_layer: Control
 var _modal: Control
@@ -54,6 +55,10 @@ func _ready() -> void:
 	_backdrop = Backdrop.new()
 	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_backdrop)
+	_saloon3d = SaloonScene.new()
+	_saloon3d.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_saloon3d.gui_input.connect(_on_carousel_input)
+	add_child(_saloon3d)
 	_ui = Control.new()
 	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -190,6 +195,10 @@ func render(animate: bool) -> void:
 	stage.offset_right = -gap
 	stage.offset_bottom = -gap
 
+	_saloon3d.visible = screen == "saloon"
+	if screen == "saloon":
+		_saloon3d.set_board(be.board)
+		_saloon3d.focus(posmod(carousel_idx, be.board.size()), true)
 	var body: Control
 	match screen:
 		"saloon":
@@ -277,75 +286,88 @@ func _nav_rail() -> Control:
 # SALOON (0110)
 # ============================================================================
 func _saloon() -> Control:
-	# One board of 3 drifters. It refreshes on a timer; NEW DRIFTERS replaces it now.
-	# Full width now: even 640 wide fits the side-by-side Compact slide.
-	return _drifter_carousel(get_viewport_rect().size.x < 520.0)
-
-
-# --- Drifter carousel: one candidate at a time, model as the centrepiece -------
-const ORIGIN_RIG := {  # stand-in rigs until the Origin models land (#15)
-	"Cyber-Drifter": ["human", "drifter_vega"],
-	"Signal Mystic": ["vexari", "drifter_syl"],
-	"Model Y33-H4W": ["chitinoid", "drifter_krix"],
-	"Indemnitor": ["void_raider", "drifter_syl"],
-}
-
-
-func _drifter_carousel(narrow: bool) -> Control:
+	# One board of 3 drifters, standing in the 3D saloon. The camera pans to the drifter
+	# on show; their info flanks them in two scrims. It refreshes on a timer; NEW
+	# DRIFTERS replaces it now.
+	var vp := get_viewport_rect().size
 	var n := be.board.size()
 	carousel_idx = posmod(carousel_idx, n)
 	var c: Dictionary = be.board[carousel_idx]
-	var panel := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
-	panel.name = "Carousel"
-	_carousel = panel
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var v := InkKit.vbox(6 if compact else 10)
-	panel.add_child(v)
+	var side_w := 300.0 if not compact else (230.0 if vp.x >= 760.0 else 196.0)
+	var gap := 8.0 if compact else 14.0
+	var foot_h := 64.0 if not compact else 60.0
 
-	# Header: board kind on the left, position on the right.
-	var head := InkKit.hbox(10)
-	var title: String = {"free": "Free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
-	head.add_child(InkKit.heading(title))
-	var when := be.refresh_text()
-	head.add_child(InkKit.label(("New arrivals in " if be.board_kind == "free" else "Leaves in ") + when, 13, InkKit.COL_MUTED))
-	head.add_child(InkKit.spacer())
-	if not narrow:
-		head.add_child(InkKit.label("%d / %d" % [carousel_idx + 1, n], 13, InkKit.COL_MUTED))
-	head.add_child(InkKit.Dots.new(carousel_idx, n))
-	v.add_child(head)
+	var body := Control.new()  # plain Control: children placed by anchors, slide-able
+	body.name = "Carousel"
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the room behind takes swipes
+	_carousel = body
 
-	# Body: ‹ [slide] ›
-	var body := InkKit.hbox(4 if compact else 8)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(body)
+	# Left flank: who they are + M.I.G.H.T.
+	var stage_w := vp.x - (56.0 if compact else 180.0) - gap * 2.5
+	var mid_w := stage_w - side_w * 2.0 - gap * 2.0
+	var header_in_gap := mid_w >= 360.0
+	var left := _flank(side_w, foot_h + gap, true)
+	body.add_child(left)
+	var lv: VBoxContainer = left.get_meta("col")
+	if not header_in_gap:
+		lv.add_child(_board_header(true))
+		lv.add_child(InkKit.hairline())
+	var g: int = c["grade"]
+	lv.add_child(InkKit.tag("%s  %d★ grade" % ["★".repeat(g) + "☆".repeat(3 - g), g], InkKit.accent() if g == 3 else InkKit.COL_MUTED))
+	lv.add_child(InkKit.label(c["name"], 20 if compact else 26, InkKit.COL_CREAM, true))
+	lv.add_child(InkKit.label("%s · %s" % [c["origin"], c["class"]], 13 if compact else 14, InkKit.COL_MUTED, true))
+	lv.add_child(InkKit.hairline())
+	lv.add_child(_might_block(c))
+
+	# Right flank: gear
+	var right := _flank(side_w, foot_h + gap, false)
+	body.add_child(right)
+	(right.get_meta("col") as VBoxContainer).add_child(_gear_block(c))
+
+	# Board header, floating in the gap over the room
+	if header_in_gap:
+		var hp := InkKit.InkPanel.new(14, 6, 3.0)
+		hp.add_child(_board_header(false))
+		body.add_child(hp)
+		hp.anchor_left = 0.5
+		hp.anchor_right = 0.5
+		hp.offset_left = -mid_w * 0.5 + 8.0
+		hp.offset_right = mid_w * 0.5 - 8.0
+
+	# Chevrons at the inner edges of the flanks, mid-height on the drifter
 	var prev := _chevron("‹", -1)
 	_btn["carousel_prev"] = prev
 	body.add_child(prev)
-	# Plain Control host so the slide can tween offsets (Containers own their children's).
-	var host := Control.new()
-	host.name = "Slide"
-	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	host.clip_contents = true
-	host.gui_input.connect(_on_carousel_input)
-	body.add_child(host)
-	var slide := _drifter_slide(c, narrow)
-	host.add_child(slide)
-	slide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if carousel_dir != 0:
-		InkKit.slide_in(slide, 40.0 * carousel_dir)
-		carousel_dir = 0
+	prev.anchor_top = 0.5
+	prev.anchor_bottom = 0.5
+	prev.offset_left = side_w + gap
+	prev.offset_right = side_w + gap + 44.0
+	prev.offset_top = -48.0 - foot_h * 0.5
+	prev.offset_bottom = 48.0 - foot_h * 0.5
 	var next := _chevron("›", 1)
 	_btn["carousel_next"] = next
 	body.add_child(next)
+	next.anchor_left = 1.0
+	next.anchor_right = 1.0
+	next.anchor_top = 0.5
+	next.anchor_bottom = 0.5
+	next.offset_left = -side_w - gap - 44.0
+	next.offset_right = -side_w - gap
+	next.offset_top = -48.0 - foot_h * 0.5
+	next.offset_bottom = 48.0 - foot_h * 0.5
 
-	# Sticky footer: SIGN stays in the thumb zone.
-	v.add_child(InkKit.hairline())
+	# Sticky footer across the bottom: SIGN (drifter on show) + NEW DRIFTERS
+	var fp := InkKit.InkPanel.new(10, 6, 3.0)
+	body.add_child(fp)
+	fp.anchor_top = 1.0
+	fp.anchor_right = 1.0
+	fp.anchor_bottom = 1.0
+	fp.offset_top = -foot_h
 	var foot := InkKit.hbox(10)
+	fp.add_child(foot)
 	if c["signed"]:
 		foot.add_child(InkKit.tag("Signed", InkKit.COL_CREAM, "✓"))
-		foot.custom_minimum_size.y = 48
+		foot.add_child(InkKit.spacer())
 	else:
 		var sign := InkKit.Btn.new("SIGN · %d SCRAP" % int(c["bounty"]) if int(c["bounty"]) > 0 else "SIGN · FREE", true)
 		sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -357,14 +379,60 @@ func _drifter_carousel(narrow: bool) -> Control:
 		)
 		_btn["sign"] = sign
 		foot.add_child(sign)
-	if c["signed"]:
-		foot.add_child(InkKit.spacer())
 	var nd := InkKit.Btn.new("NEW DRIFTERS", false, 150 if compact else 200)
 	nd.tapped.connect(_open_new_drifters)
 	_btn["new_drifters"] = nd
 	foot.add_child(nd)
-	v.add_child(foot)
-	return panel
+
+	if carousel_dir != 0:
+		InkKit.slide_in(left, -30.0)
+		InkKit.slide_in(right, 30.0)
+		carousel_dir = 0
+	return body
+
+
+func _board_header(stacked: bool) -> Control:
+	var title: String = {"free": "Free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
+	var when := ("New arrivals in " if be.board_kind == "free" else "Leaves in ") + be.refresh_text()
+	var row := InkKit.hbox(10)
+	var dots := InkKit.hbox(8)
+	dots.add_child(InkKit.label("%d / %d" % [carousel_idx + 1, be.board.size()], 13, InkKit.COL_MUTED))
+	dots.add_child(InkKit.Dots.new(carousel_idx, be.board.size()))
+	if stacked:
+		var v := InkKit.vbox(2)
+		var th := InkKit.hbox(8)
+		th.add_child(InkKit.heading(title))
+		th.add_child(InkKit.spacer())
+		th.add_child(dots)
+		v.add_child(th)
+		v.add_child(InkKit.label(when, 12, InkKit.COL_MUTED))
+		return v
+	row.add_child(InkKit.heading(title))
+	row.add_child(InkKit.label(when, 13, InkKit.COL_MUTED))
+	row.add_child(InkKit.spacer())
+	row.add_child(dots)
+	return row
+
+
+## A full-height scrim on one side of the stage with a scrolling column inside.
+func _flank(w: float, bottom_gap: float, is_left: bool) -> Control:
+	var p := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
+	if is_left:
+		p.offset_right = w
+	else:
+		p.anchor_left = 1.0
+		p.anchor_right = 1.0
+		p.offset_left = -w
+	p.anchor_bottom = 1.0
+	p.offset_bottom = -bottom_gap
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	var col := InkKit.vbox(6 if compact else 8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(col)
+	p.set_meta("col", col)
+	return p
 
 
 func _chevron(glyph: String, dir: int) -> Control:
@@ -397,75 +465,6 @@ func _on_carousel_input(e: InputEvent) -> void:
 			var d := -1 if _drag_x > 0.0 else 1
 			_drag_x = 0.0
 			step_carousel(d)
-
-
-func _drifter_slide(c: Dictionary, narrow: bool) -> Control:
-	var g: int = c["grade"]
-	# Identity
-	var ident := InkKit.vbox(2)
-	var stars := "★".repeat(g) + "☆".repeat(3 - g)
-	ident.add_child(InkKit.tag("%s  %d★ grade" % [stars, g], InkKit.accent() if g == 3 else InkKit.COL_MUTED))
-	ident.add_child(InkKit.label(c["name"], 20 if compact else 26, InkKit.COL_CREAM, narrow))
-	ident.add_child(InkKit.label("%s · %s" % [c["origin"], c["class"]], 13 if compact else 14, InkKit.COL_MUTED, true))
-
-	var rig: Array = ORIGIN_RIG[c["origin"]]
-	var pal := DrifterRoster.get_palette_for(rig[1], int(c["look"]))
-	var model_w := 0.0 if narrow else ((170.0 if InkKit.text_scale <= 1.0 else 140.0) if compact else 150.0)
-	var model := _model_view(rig[0], pal, Vector2(model_w, 0), false, 0.35)
-	model.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	model.mouse_filter = Control.MOUSE_FILTER_PASS
-
-	if not compact:
-		# Wide: stats | model | gear, identity across the top.
-		var outer := InkKit.vbox(10)
-		outer.mouse_filter = Control.MOUSE_FILTER_PASS
-		outer.add_child(ident)
-		var row := InkKit.hbox(18)
-		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var stats := _might_block(c)
-		stats.custom_minimum_size.x = 190
-		stats.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(stats)
-		model.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(model)
-		var gear := _gear_block(c)
-		gear.custom_minimum_size.x = 200
-		gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(gear)
-		outer.add_child(row)
-		return outer
-
-	if narrow:
-		# Narrow: one vertical scroll, model on top as the centrepiece.
-		var nsc := ScrollContainer.new()
-		nsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		var ncol := InkKit.vbox(8)
-		ncol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nsc.add_child(ncol)
-		model.custom_minimum_size = Vector2(0, 120)
-		model.size_flags_vertical = Control.SIZE_FILL
-		ncol.add_child(model)
-		ncol.add_child(ident)
-		ncol.add_child(_might_block(c))
-		ncol.add_child(_gear_block(c))
-		return nsc
-
-	# Compact: model on the left, identity + stats + gear scroll on the right.
-	var h := InkKit.hbox(10)
-	h.mouse_filter = Control.MOUSE_FILTER_PASS
-	h.add_child(model)
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	h.add_child(sc)
-	var col := InkKit.vbox(8)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(col)
-	col.add_child(ident)
-	col.add_child(_might_block(c))
-	col.add_child(_gear_block(c))
-	return h
 
 
 func _might_block(c: Dictionary) -> Control:
@@ -537,6 +536,7 @@ func _refresh_board(roll: Callable) -> void:
 		var d_out := 0.10 if InkKit.reduced_motion else 0.35
 		var out := old.create_tween()
 		out.tween_property(old, "modulate:a", 0.0, d_out).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_saloon3d.shade(1.0, d_out)  # the room dims while the old set leaves
 		# Wait on a timer, not the tween: a re-render frees the panel and kills its
 		# tween, and a tween that never finishes would leave the refresh locked.
 		await get_tree().create_timer(d_out).timeout
@@ -552,6 +552,7 @@ func _refresh_board(roll: Callable) -> void:
 		var d_in := 0.10 if InkKit.reduced_motion else 0.65
 		var tw := fresh.create_tween()
 		tw.tween_property(fresh, "modulate:a", 1.0, d_in).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_saloon3d.shade(0.0, d_in)
 		await get_tree().create_timer(d_in).timeout
 	_refreshing = false
 

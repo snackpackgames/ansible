@@ -1,0 +1,269 @@
+class_name SaloonScene
+extends SubViewportContainer
+
+## THROWAWAY PROTOTYPE (#115): the Saloon as a lit 3D room behind the Starlight Ink
+## scrims. A bar with shelves and a neon sign, round tables, a piano, and Drifters
+## around the room: the 3 board candidates stand where they can be looked at, locals
+## sit at the tables and a bartender works the bar. The carousel pans the camera to
+## the candidate on show. Everything is primitives; placeholder for real set dressing.
+
+const ORIGIN_RIG := {  # stand-in rigs until the Origin models land (#15)
+	"Cyber-Drifter": ["human", "drifter_vega"],
+	"Signal Mystic": ["vexari", "drifter_syl"],
+	"Model Y33-H4W": ["chitinoid", "drifter_krix"],
+	"Indemnitor": ["void_raider", "drifter_syl"],
+}
+# Where the 3 board candidates stand: position, facing (towards the camera side).
+const SPOTS := [
+	[Vector3(-1.3, 0.0, -2.75), Vector3(0.15, 0.0, 1.0)],  # leaning on the bar
+	[Vector3(3.6, 0.0, 1.2), Vector3(-0.55, 0.0, 1.0)],  # by the piano table
+	[Vector3(-4.6, 0.0, 2.2), Vector3(0.55, 0.0, 1.0)],  # by the window
+]
+# Locals: [species, palette id, look, position, facing, seated]
+const LOCALS := [
+	["human", "drifter_vega", 2, Vector3(1.6, 0.0, -4.35), Vector3(0, 0, 1), false],  # bartender
+	["vexari", "drifter_syl", 1, Vector3(0.4, -0.5, 0.25), Vector3(0.2, 0, 1), true],
+	["chitinoid", "drifter_krix", 0, Vector3(-4.2, -0.5, -0.35), Vector3(0.4, 0, 1), true],
+	["human", "drifter_vega", 1, Vector3(5.2, -0.5, -1.4), Vector3(-0.6, 0, 1), true],
+]
+
+var _vp: SubViewport
+var _world: Node3D
+var _cam: Camera3D
+var _cands: Array = []  # DrifterActor3D per board slot
+var _board_ref: Array = []
+var _focus_idx: int = -1
+var _cam_tw: Tween
+var _look: Vector3 = Vector3.ZERO  # where the camera is looking right now
+var _shade: ColorRect
+
+
+func _init() -> void:
+	stretch = true
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	_vp = SubViewport.new()
+	_vp.own_world_3d = true
+	_vp.msaa_3d = Viewport.MSAA_DISABLED
+	add_child(_vp)
+	_world = Node3D.new()
+	_vp.add_child(_world)
+	_cam = Camera3D.new()
+	_cam.fov = 42
+	_world.add_child(_cam)
+	# Fade-to-dark layer for board refreshes (drawn over the 3D view).
+	_shade = ColorRect.new()
+	_shade.color = Color(0.03, 0.02, 0.04, 0.0)
+	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_shade)
+	resized.connect(func() -> void: _shade.size = size)
+
+
+func _ready() -> void:
+	_build_room()  # in _ready: DrifterActor3D.setup() needs the actors in the tree
+
+
+# --- board + camera --------------------------------------------------------------
+func set_board(board: Array) -> void:
+	if is_same(board, _board_ref) and _cands.size() == board.size():
+		return
+	_board_ref = board
+	for a in _cands:
+		if is_instance_valid(a):
+			a.queue_free()
+	_cands.clear()
+	for i in range(board.size()):
+		var c: Dictionary = board[i]
+		var rig: Array = ORIGIN_RIG[c["origin"]]
+		var spot: Array = SPOTS[i % SPOTS.size()]
+		_cands.append(_spawn(rig[0], DrifterRoster.get_palette_for(rig[1], int(c["look"])), spot[0], spot[1]))
+	_focus_idx = -1
+
+
+func focus(idx: int, animate: bool) -> void:
+	for i in range(_cands.size()):
+		var a: DrifterActor3D = _cands[i]
+		if is_instance_valid(a) and a.is_inside_tree() and a._turn_ring != null:
+			a.set_active_turn(i == idx)
+	var spot: Array = SPOTS[idx % SPOTS.size()]
+	var p: Vector3 = spot[0]
+	var f: Vector3 = (spot[1] as Vector3).normalized()
+	var to_pos := p + f * 3.5 + Vector3(0, 1.45, 0)
+	var to_look := p + Vector3(0, 1.0, 0)
+	var first := _focus_idx < 0
+	_focus_idx = idx
+	if is_instance_valid(_cam_tw):
+		_cam_tw.kill()
+	if first or not animate or InkKit.reduced_motion:
+		_place_cam(to_pos, to_look)
+		return
+	var from_pos := _cam.position
+	var from_look := _look
+	_cam_tw = create_tween()
+	# Pan along an arc that pulls back a little mid-move, so the room reads as a space.
+	_cam_tw.tween_method(func(t: float) -> void:
+		var pos := from_pos.lerp(to_pos, t) + Vector3(0, 0.5, 2.0) * sin(t * PI)
+		_place_cam(pos, from_look.lerp(to_look, t))
+	, 0.0, 1.0, 0.65).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+
+
+func _place_cam(pos: Vector3, look: Vector3) -> void:
+	_cam.position = pos
+	_look = look
+	_cam.look_at(look, Vector3.UP)
+
+
+## Darken the room (0 = clear, 1 = near black) for the board refresh beat.
+func shade(to: float, dur: float) -> void:
+	var tw := create_tween()
+	tw.tween_property(_shade, "color:a", 0.92 * to, dur).set_trans(Tween.TRANS_CUBIC)
+
+
+func _spawn(species: String, palette: Dictionary, pos: Vector3, facing: Vector3) -> DrifterActor3D:
+	var a := DrifterActor3D.new()
+	_world.add_child(a)
+	a.setup({"id": "saloon_%d" % _world.get_child_count(), "species": species, "faction": "player", "slot_index": _world.get_child_count() % 5}, palette, pos)
+	# The rig faces +X; turn the whole actor towards `facing`.
+	a.rotation.y = atan2(-facing.z, facing.x)
+	return a
+
+
+# --- room ------------------------------------------------------------------------
+func _mat(col: Color, emissive: float = 0.0, rough: float = 0.85) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	if emissive > 0.0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = emissive
+	return m
+
+
+func _box(size: Vector3, pos: Vector3, m: Material, rot_y: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = size
+	mi.mesh = b
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation.y = rot_y
+	_world.add_child(mi)
+	return mi
+
+
+func _cyl(r_top: float, r_bot: float, h: float, pos: Vector3, m: Material, segs: int = 10) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = r_top
+	c.bottom_radius = r_bot
+	c.height = h
+	c.radial_segments = segs
+	c.rings = 1
+	mi.mesh = c
+	mi.material_override = m
+	mi.position = pos
+	_world.add_child(mi)
+	return mi
+
+
+func _light(pos: Vector3, col: Color, energy: float, rng: float) -> void:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = rng
+	l.omni_attenuation = 1.2
+	_world.add_child(l)
+
+
+func _build_room() -> void:
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.05, 0.03, 0.05)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.42, 0.30, 0.34)
+	env.environment.ambient_light_energy = 0.55
+	_world.add_child(env)
+
+	var plank := _mat(Color(0.30, 0.17, 0.10))
+	var plank_dark := _mat(Color(0.20, 0.11, 0.07))
+	var wall := _mat(Color(0.26, 0.13, 0.12))
+	var trim := _mat(Color(0.14, 0.07, 0.06))
+	var brass := _mat(Color(0.80, 0.60, 0.28), 0.0, 0.4)
+
+	# Floor, with plank seams
+	_box(Vector3(16, 0.1, 12), Vector3(0, -0.05, 0), plank)
+	for i in range(-7, 8):
+		_box(Vector3(0.04, 0.012, 12), Vector3(i * 1.05, 0.006, 0), plank_dark)
+	# Walls: back, left, right; wainscot trim
+	_box(Vector3(16, 6, 0.2), Vector3(0, 3, -5.6), wall)
+	_box(Vector3(0.2, 6, 12), Vector3(-7.6, 3, 0), wall)
+	_box(Vector3(0.2, 6, 12), Vector3(7.6, 3, 0), wall)
+	_box(Vector3(16, 1.0, 0.08), Vector3(0, 0.5, -5.48), trim)
+	_box(Vector3(0.08, 1.0, 12), Vector3(-7.48, 0.5, 0), trim)
+	_box(Vector3(0.08, 1.0, 12), Vector3(7.48, 0.5, 0), trim)
+	# Ceiling beams
+	for z in [-3.5, -0.5, 2.5]:
+		_box(Vector3(16, 0.25, 0.3), Vector3(0, 4.2, z), trim)
+
+	# Window on the left wall: the dusk outside
+	_box(Vector3(0.06, 1.6, 2.4), Vector3(-7.45, 2.1, 1.6), _mat(Color(0.95, 0.45, 0.30), 1.4))
+	_box(Vector3(0.1, 0.08, 2.5), Vector3(-7.4, 2.1, 1.6), trim)
+	_box(Vector3(0.1, 1.7, 0.08), Vector3(-7.4, 2.1, 1.6), trim)
+	_light(Vector3(-6.4, 2.2, 1.6), Color(1.0, 0.55, 0.35), 1.4, 6.0)
+
+	# Bar: counter, brass rail, back shelves with bottles, neon sign
+	_box(Vector3(7.5, 1.1, 0.7), Vector3(0.4, 0.55, -3.65), _mat(Color(0.24, 0.12, 0.07)))
+	_box(Vector3(7.7, 0.08, 0.9), Vector3(0.4, 1.12, -3.65), _mat(Color(0.36, 0.20, 0.11), 0.0, 0.5))
+	_box(Vector3(7.5, 0.05, 0.05), Vector3(0.4, 0.22, -3.25), brass)
+	for y in [1.5, 2.1, 2.7]:
+		_box(Vector3(6.5, 0.06, 0.4), Vector3(0.4, y, -5.3), trim)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 115
+	var glass := [Color(0.25, 0.55, 0.30), Color(0.55, 0.30, 0.12), Color(0.30, 0.25, 0.55), Color(0.70, 0.62, 0.40)]
+	for y in [1.5, 2.1, 2.7]:
+		var x := -2.7
+		while x < 3.5:
+			var h := rng.randf_range(0.22, 0.38)
+			_cyl(0.05, 0.07, h, Vector3(x, y + 0.03 + h * 0.5, -5.25), _mat(glass[rng.randi_range(0, 3)], 0.25, 0.2), 6)
+			x += rng.randf_range(0.18, 0.34)
+	var sign := Label3D.new()
+	sign.text = "SALOON"
+	sign.font_size = 160
+	sign.pixel_size = 0.006
+	sign.modulate = Color(0.22, 0.94, 1.0)
+	sign.outline_size = 0
+	sign.shaded = false
+	sign.position = Vector3(0.4, 3.55, -5.45)
+	_world.add_child(sign)
+	_light(Vector3(0.4, 3.4, -4.6), Color(0.25, 0.9, 1.0), 1.2, 5.0)
+	_box(Vector3(5.6, 0.04, 0.04), Vector3(0.4, 3.0, -5.45), _mat(Color(1.0, 0.35, 0.62), 2.0))  # pink neon underline
+
+	# Bar stools
+	for x in [-2.4, -1.4, 0.4, 2.2]:
+		_cyl(0.24, 0.24, 0.08, Vector3(x, 0.78, -2.95), _mat(Color(0.45, 0.12, 0.12)))
+		_cyl(0.04, 0.06, 0.76, Vector3(x, 0.38, -2.95), brass, 6)
+
+	# Round tables with chairs and a hanging lamp each
+	for t in [Vector3(0.4, 0, 1.0), Vector3(-4.2, 0, 0.5), Vector3(4.9, 0, -0.5)]:
+		_cyl(0.75, 0.75, 0.08, t + Vector3(0, 0.78, 0), _mat(Color(0.34, 0.19, 0.10), 0.0, 0.6), 14)
+		_cyl(0.07, 0.09, 0.76, t + Vector3(0, 0.38, 0), trim, 6)
+		for a in [0.3, 2.4, 4.4]:
+			var cp: Vector3 = t + Vector3(cos(a) * 1.05, 0, sin(a) * 1.05)
+			_box(Vector3(0.45, 0.06, 0.45), cp + Vector3(0, 0.46, 0), plank_dark, -a)
+			_box(Vector3(0.06, 0.55, 0.45), cp + Vector3(cos(a) * 0.22, 0.75, sin(a) * 0.22), plank_dark, -a)
+		_cyl(0.18, 0.3, 0.2, t + Vector3(0, 3.0, 0), _mat(Color(1.0, 0.78, 0.45), 1.6), 8)
+		_light(t + Vector3(0, 2.7, 0), Color(1.0, 0.72, 0.42), 1.6, 5.5)
+		_cyl(0.06, 0.08, 0.2, t + Vector3(0.2, 0.92, 0.1), _mat(Color(0.70, 0.62, 0.40), 0.3, 0.2), 6)  # a glass
+
+	# Piano against the right wall
+	_box(Vector3(0.9, 1.4, 2.0), Vector3(6.9, 0.7, -3.2), _mat(Color(0.12, 0.06, 0.05), 0.0, 0.4))
+	_box(Vector3(0.35, 0.05, 1.7), Vector3(6.35, 0.95, -3.2), _mat(Color(0.92, 0.90, 0.84)))
+	# Swinging doors glow on the right wall
+	_box(Vector3(0.06, 2.2, 1.6), Vector3(7.45, 1.4, 2.6), _mat(Color(0.95, 0.55, 0.32), 0.9))
+	_box(Vector3(0.12, 1.1, 0.7), Vector3(7.35, 1.3, 2.25), plank)
+	_box(Vector3(0.12, 1.1, 0.7), Vector3(7.35, 1.3, 2.95), plank)
+
+	for l in LOCALS:
+		_spawn(l[0], DrifterRoster.get_palette_for(l[1], l[2]), l[3], l[4])
