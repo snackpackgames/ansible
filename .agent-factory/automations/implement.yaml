@@ -15,7 +15,9 @@ runtime:
   # flash-lite skipped the implement step entirely on #134/#138 (~5k output tokens over
   # 100+ steps, no code written). Use the factory's standard model for implementation.
   model: gemini-3.8-flash
-  max_total_tokens: 400000
+  # Counts uncached input + output + thought. Both runs on #66 stopped at ~401k with status
+  # "incomplete" under the old 400k limit (runs 47405050933 and 47948224303).
+  max_total_tokens: 800000
   max_cumulative_tokens: 2500000
   # 1800s cut off run 51393267862 while it was opening its PR. The provider maximum is 3600;
   # keep this below the scheduled-implement job timeout in agent-factory.yml (60 min).
