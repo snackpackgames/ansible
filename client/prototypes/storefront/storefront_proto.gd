@@ -1128,10 +1128,14 @@ func _present_modal(p: Control, bottom_sheet: bool) -> void:
 	var layer := Control.new()
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal_layer.add_child(layer)
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.35)  # 0.55 erased the ink panel silhouette (finding)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(dim)
+	# Block input behind the modal. No black dim: ink-on-dimmed-ink hid the scrim's torn
+	# edges. Instead the screen's own panels recede so the modal floats over the lit
+	# dusk world, as #31's modal floats over the battle arena.
+	var block := Control.new()
+	block.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	block.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(block)
+	_recede_screen(true)
 	layer.add_child(p)
 	var vp := get_viewport_rect().size
 	var w: float = minf(float(p.get_meta("w")), vp.x - 24.0)
@@ -1193,9 +1197,6 @@ func _refit_sheet(p: Control) -> void:
 
 func _modal_panel(w: float) -> Control:
 	var p := InkKit.InkPanel.new(22 if not compact else 14, 18 if not compact else 10)
-	# Modals sit over busy screens (the carousel's stats): near-opaque ink keeps their
-	# text legible. Same 0.97 opacity the High-Contrast mode already uses.
-	p._mat.set_shader_parameter("scrim_color", Color(InkKit.COL_INK, 0.97))
 	p.set_meta("w", w)
 	var wrap := InkKit.vbox(10)
 	p.add_child(wrap)
@@ -1215,9 +1216,23 @@ func _modal_panel(w: float) -> Control:
 
 
 func close_modal() -> void:
+	var had := _modal != null
 	for c in _modal_layer.get_children():
 		c.queue_free()
 	_modal = null
+	if had:
+		_recede_screen(false)
+
+
+var _recede_tw: Tween
+
+
+func _recede_screen(on: bool) -> void:
+	if is_instance_valid(_recede_tw):
+		_recede_tw.kill()
+	_recede_tw = _ui.create_tween()
+	var d := 0.10 if InkKit.reduced_motion else (0.32 if on else 0.22)
+	_recede_tw.tween_property(_ui, "modulate:a", 0.15 if on else 1.0, d).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _show_toast(t: String) -> void:
@@ -1420,23 +1435,61 @@ func _render_proto() -> void:
 # Backdrop: night sky over a mesa line, very dim (keeps panels the focus).
 # ============================================================================
 class Backdrop extends Control:
+	## Scene art, not UI: a neon-western dusk behind the Starlight Ink scrims. The scrim
+	## panels (straight top, torn-paper edges) only read as slabs over a lit world, as
+	## over #31's battle arena; over near-black they looked like plain rectangles.
+	const SKY := [
+		[0.00, Color(0.10, 0.06, 0.16)],
+		[0.38, Color(0.30, 0.10, 0.28)],
+		[0.62, Color(0.62, 0.20, 0.30)],
+		[0.78, Color(0.92, 0.42, 0.26)],
+		[1.00, Color(0.98, 0.66, 0.34)],
+	]
+
+	func _sky(t: float) -> Color:
+		for i in range(SKY.size() - 1):
+			var a: Array = SKY[i]
+			var b: Array = SKY[i + 1]
+			if t <= b[0]:
+				return (a[1] as Color).lerp(b[1], (t - a[0]) / (b[0] - a[0]))
+		return SKY[-1][1]
+
 	func _draw() -> void:
 		var s := size
-		draw_rect(Rect2(Vector2.ZERO, s), Color(0.035, 0.032, 0.05))
+		var horizon := s.y * 0.78
+		var bands := 72
+		for i in range(bands):
+			var y0 := horizon * i / bands
+			draw_rect(Rect2(0, y0, s.x, horizon / bands + 1.0), _sky(float(i) / bands))
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 7
-		for i in range(160):
-			var p := Vector2(rng.randf() * s.x, rng.randf() * s.y * 0.75)
-			var a := rng.randf_range(0.10, 0.45)
-			draw_circle(p, rng.randf_range(0.6, 1.4), Color(0.95, 0.92, 0.86, a))
-		var pts := PackedVector2Array([Vector2(0, s.y)])
-		var x := 0.0
-		rng.seed = 11
-		while x <= s.x + 40:
-			pts.append(Vector2(x, s.y * 0.80 - rng.randf_range(0, 50) - (60.0 if fmod(x, 520.0) < 140.0 else 0.0)))
-			x += 40
-		pts.append(Vector2(s.x, s.y))
-		draw_colored_polygon(pts, Color(0.06, 0.05, 0.07))
+		for i in range(90):  # stars fade out toward the glow
+			var p := Vector2(rng.randf() * s.x, rng.randf() * horizon * 0.45)
+			draw_circle(p, rng.randf_range(0.6, 1.3), Color(1.0, 0.95, 0.88, rng.randf_range(0.15, 0.55) * (1.0 - p.y / (horizon * 0.45))))
+		# low sun behind the mesas
+		var sun := Vector2(s.x * 0.68, horizon - 10.0)
+		for r in [160.0, 110.0, 70.0]:
+			draw_circle(sun, r, Color(1.0, 0.72, 0.40, 0.10))
+		draw_circle(sun, 46.0, Color(1.0, 0.82, 0.55))
+		# far mesas (violet haze), then near mesas (dark)
+		_ridge(rng, 17, horizon - 34.0, 70.0, Color(0.40, 0.16, 0.30))
+		_ridge(rng, 11, horizon + 6.0, 90.0, Color(0.17, 0.07, 0.15))
+		draw_rect(Rect2(0, horizon + 6.0, s.x, s.y - horizon), Color(0.13, 0.05, 0.11))
+
+	func _ridge(rng: RandomNumberGenerator, seed: int, base: float, height: float, col: Color) -> void:
+		rng.seed = seed
+		var pts := PackedVector2Array([Vector2(0, size.y)])
+		var x := -20.0
+		while x <= size.x + 80.0:
+			var mesa := rng.randf() < 0.35
+			var h := rng.randf_range(0.15, 0.45) * height + (height * 0.55 if mesa else 0.0)
+			var w := rng.randf_range(60.0, 160.0)
+			pts.append(Vector2(x, base - h * (0.85 if mesa else 0.3)))
+			pts.append(Vector2(x + w * 0.15, base - h))
+			pts.append(Vector2(x + w * 0.85, base - h))
+			x += w
+		pts.append(Vector2(size.x, size.y))
+		draw_colored_polygon(pts, col)
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_RESIZED:
