@@ -702,11 +702,43 @@ func _ensure_scanner_grad_tex() -> GradientTexture2D:
 
 func _draw_scanner_fog_field(center: Vector2, radius: float, tint: Color) -> void:
 	## Smooth GPU-interpolated radial fog-clearing field representing passive Scanner reach,
-	## with no dashed boundary line competing against the active Long-Jump ring.
+	## paired with a calm sweeping radar beam + subtle expanding circular ping pulse strictly
+	## inside the scanner radius (static when Reduced Motion is enabled).
 	var tex := _ensure_scanner_grad_tex()
 	var r := radius * 1.04
 	var rect := Rect2(center - Vector2(r, r), Vector2(r * 2.0, r * 2.0))
 	draw_texture_rect(tex, rect, false, tint)
+
+	if AccessibilitySettings.reduced_motion:
+		return
+
+	# 1. Subtle expanding circular radar ping ring from ship out to scanner perimeter
+	var ping_t := fmod(_time * 0.32, 1.0)
+	var ping_r := maxf(10.0, radius * ping_t)
+	var ping_alpha := sin(ping_t * PI) * 0.24
+	if ping_alpha > 0.01:
+		draw_arc(center, ping_r, 0.0, TAU, 64, Color(tint.r, tint.g, tint.b, ping_alpha), 1.6, true)
+
+	# 2. Clockwise sweeping radar arm + soft trailing phosphor wake wedge (~50 deg)
+	var sweep_ang := fmod(_time * 1.05 - PI * 0.5, TAU)
+	var wake_span := deg_to_rad(50.0)
+	var slices := 12
+	for i in range(slices):
+		var f0 := float(i) / float(slices)
+		var f1 := float(i + 1) / float(slices)
+		var a0 := sweep_ang - wake_span * (1.0 - f0)
+		var a1 := sweep_ang - wake_span * (1.0 - f1)
+		var slice_alpha := pow(f1, 2.2) * 0.14
+		var tri := PackedVector2Array([
+			center,
+			center + Vector2(cos(a0), sin(a0)) * radius,
+			center + Vector2(cos(a1), sin(a1)) * radius,
+		])
+		draw_colored_polygon(tri, Color(tint.r, tint.g, tint.b, slice_alpha))
+
+	# Crisp leading radar sweep line
+	var tip := center + Vector2(cos(sweep_ang), sin(sweep_ang)) * radius
+	draw_line(center, tip, Color(tint.r, tint.g, tint.b, 0.42), 1.5, true)
 
 
 func _draw_dashed_circle(center: Vector2, radius: float, color: Color, width: float, segments: int, dash_ratio: float) -> void:

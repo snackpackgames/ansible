@@ -1095,6 +1095,12 @@ func _refresh_variant_d() -> void:
 		_pal()["danger"] if model.jury_rigged else _pal()["primary"]
 	))
 
+	# Horizontal JUMPS: pips gauge directly under ship name
+	var fuel_gauge := WIDGETS.FuelPipsGauge.new()
+	var preview_spend := int(model.preview_route.get("total_jumps", 0)) if bool(model.preview_route.get("reachable", false)) else 0
+	fuel_gauge.setup(model.jumps_remaining, model.jumps_max, preview_spend, phone_sim_mode)
+	sh_vb.add_child(fuel_gauge)
+
 	# Ship Hull HP bar labeled directly on top
 	var ship_hp_cur := 48 if model.jury_rigged else 92
 	var ship_hp_col: Color = _pal()["danger"] if ship_hp_cur <= 50 else _pal()["buff"]
@@ -1113,12 +1119,6 @@ func _refresh_variant_d() -> void:
 	var inv_link := _make_text_link("View Inventory ▸")
 	inv_link.pressed.connect(_open_inventory_modal)
 	sh_vb.add_child(inv_link)
-
-	# Horizontal JUMPS: pips gauge (filled = available, empty = used capacity)
-	var fuel_gauge := WIDGETS.FuelPipsGauge.new()
-	var preview_spend := int(model.preview_route.get("total_jumps", 0)) if bool(model.preview_route.get("reachable", false)) else 0
-	fuel_gauge.setup(model.jumps_remaining, model.jumps_max, preview_spend, phone_sim_mode)
-	sh_vb.add_child(fuel_gauge)
 
 	# 2. Dedicated WARNING Threat Panel — Starlight Ink torn-edge panel + contained full-bleed Thumbnail + Circular Clock Wheel
 	var t_accent: Color = _pal()["danger"] if model.threat_clock <= 3 else _pal()["secondary"]
