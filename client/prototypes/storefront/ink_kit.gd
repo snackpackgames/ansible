@@ -480,3 +480,44 @@ class Pips extends Control:
 				draw_circle(c, 7.0, InkKit.accent())
 			else:
 				draw_arc(c, 7.0, 0.0, TAU, 20, InkKit.COL_MUTED, 1.2, true)
+
+
+## One M.I.G.H.T. stat as a hairline track with a cream fill (no new colour tokens).
+class StatBar extends Control:
+	var value: int = 0
+	var max_value: int = 24
+
+	func _init(p_value: int, p_max: int = 24) -> void:
+		value = p_value
+		max_value = p_max
+		custom_minimum_size = Vector2(60, 6)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var y := size.y * 0.5
+		draw_line(Vector2(0, y), Vector2(size.x, y), InkKit.COL_HAIRLINE, 2.0)
+		var w := size.x * clampf(float(value) / float(max_value), 0.0, 1.0)
+		draw_rect(Rect2(0, y - 2.5, w, 5.0), InkKit.COL_CREAM)
+
+
+## Carousel position: the current slot is a filled accent dot, the rest hollow.
+class Dots extends Control:
+	var current: int = 0
+	var total: int = 3
+
+	func _init(p_current: int, p_total: int) -> void:
+		current = p_current
+		total = p_total
+		custom_minimum_size = Vector2(p_total * 16, 16)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		for i in range(total):
+			var c := Vector2(8 + i * 16, size.y * 0.5)
+			if i == current:
+				draw_circle(c, 5.0, InkKit.accent())
+			else:
+				draw_arc(c, 4.5, 0.0, TAU, 16, InkKit.COL_MUTED, 1.2, true)

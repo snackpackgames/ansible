@@ -27,6 +27,8 @@ var sel_item: String = "pack_neon_saloon"
 var compact_detail: bool = false
 var tuned_picker_open: bool = false
 var try_on_after: bool = true
+var carousel_idx: int = 0  # Saloon: which candidate is on show
+var carousel_dir: int = 0  # slide direction of the next render (0 = none)
 var toast_text: String = ""
 
 var compact: bool = false
@@ -38,7 +40,7 @@ var _proto: Control
 var _proto_visible: bool = false
 var _btn: Dictionary = {}  # named controls for the demo driver
 var _try_on_actor: Node3D
-var _try_on_pivot: Node3D
+var _spin: Array = []  # [pivot, rad/s] turntables, cleared on every render
 var _resize_pending: bool = false
 var _demo: StorefrontDemo  # held so the driver's coroutine is not freed mid-await
 
@@ -112,6 +114,9 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			cycle_text_scale()
 		KEY_ESCAPE:
 			close_modal()
+		KEY_LEFT, KEY_RIGHT:
+			if screen == "saloon" and _modal == null:
+				step_carousel(-1 if k.keycode == KEY_LEFT else 1)
 
 
 # ============================================================================
@@ -157,6 +162,7 @@ func render(animate: bool) -> void:
 		c.queue_free()
 	_btn.clear()
 	_try_on_actor = null
+	_spin.clear()
 	var top_h := 52.0 if compact else 60.0
 	var rail_w := 56.0 if compact else 180.0
 	var gap := 8.0 if compact else 14.0
@@ -276,7 +282,7 @@ func _saloon() -> Control:
 	var narrow := get_viewport_rect().size.x < 760.0
 	var box := InkKit.hbox(8 if narrow else (10 if compact else 14))
 	var left := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
-	left.custom_minimum_size.x = 236 if narrow else (270 if compact else 340)
+	left.custom_minimum_size.x = 236 if narrow else (270 if compact else 300)
 	var lwrap := InkKit.vbox(8)
 	left.add_child(lwrap)
 	var sc := ScrollContainer.new()
@@ -348,6 +354,7 @@ func _saloon() -> Control:
 		ad.set_disabled_state(be.saloon_ad_rerolls_today >= 1 or be.board_kind != "free")
 		ad.tapped.connect(func() -> void:
 			be.ad_reroll_free_board()
+			carousel_idx = 0
 			render(false)
 			_reveal_cards()
 		)
@@ -356,28 +363,7 @@ func _saloon() -> Control:
 	lwrap.add_child(lfoot)
 	box.add_child(left)
 
-	# Board
-	var right := InkKit.InkPanel.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var rv := InkKit.vbox(10)
-	right.add_child(rv)
-	var title: String = {"free": "Free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
-	var th := InkKit.hbox(10)
-	th.add_child(InkKit.heading(title))
-	rv.add_child(th)
-	var bsc := ScrollContainer.new()
-	bsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if narrow else ScrollContainer.SCROLL_MODE_AUTO
-	bsc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	rv.add_child(bsc)
-	var cards: BoxContainer = InkKit.vbox(10) if narrow else InkKit.hbox(10 if compact else 12)
-	cards.name = "Cards"
-	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bsc.add_child(cards)
-	for i in range(be.board.size()):
-		cards.add_child(_candidate_card(i, be.board[i]))
-	box.add_child(right)
+	box.add_child(_drifter_carousel(narrow))
 	return box
 
 
@@ -388,52 +374,237 @@ func _big_count(n: int, k: String) -> Control:
 	return v
 
 
-func _candidate_card(i: int, c: Dictionary) -> Control:
-	var p := InkKit.InkPanel.new(10 if compact else 14, 12, 4.0)
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.custom_minimum_size = Vector2(158 if compact else 200, 0)
-	var v := InkKit.vbox(4 if compact else 6)
-	p.add_child(v)
-	var g: int = c["grade"]
-	var stars := "★".repeat(g) + "☆".repeat(3 - g)
-	var gh := InkKit.hbox(6)
-	gh.add_child(InkKit.tag("%s  %d★ grade" % [stars, g], InkKit.accent() if g == 3 else InkKit.COL_MUTED))
-	v.add_child(gh)
-	v.add_child(InkKit.label(c["name"], 16 if compact else 18))
-	v.add_child(InkKit.label("%s · %s" % [c["origin"], c["class"]], 13, InkKit.COL_MUTED, true))
-	var m: Array = c["might"]
-	var mh := InkKit.hbox(6 if compact else 10)
-	var keys := ["M", "I", "G", "H", "T"]
-	for k in range(5):
-		var sv := InkKit.vbox(0)
-		sv.add_child(InkKit.label(keys[k], 10, InkKit.COL_MUTED))
-		sv.add_child(InkKit.label(str(m[k]), 15))
-		mh.add_child(sv)
-	v.add_child(mh)
+# --- Drifter carousel: one candidate at a time, model as the centrepiece -------
+const ORIGIN_RIG := {  # stand-in rigs until the Origin models land (#15)
+	"Cyber-Drifter": ["human", "drifter_vega"],
+	"Signal Mystic": ["vexari", "drifter_syl"],
+	"Model Y33-H4W": ["chitinoid", "drifter_krix"],
+	"Indemnitor": ["void_raider", "drifter_syl"],
+}
+
+
+func _drifter_carousel(narrow: bool) -> Control:
+	var n := be.board.size()
+	carousel_idx = posmod(carousel_idx, n)
+	var c: Dictionary = be.board[carousel_idx]
+	var panel := InkKit.InkPanel.new(12 if compact else 18, 10 if compact else 14)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var v := InkKit.vbox(6 if compact else 10)
+	panel.add_child(v)
+
+	# Header: board kind on the left, position on the right.
+	var head := InkKit.hbox(10)
+	var title: String = {"free": "Free arrivals", "beacon": "Beacon board", "tuned": "Tuned Beacon board"}[be.board_kind]
+	head.add_child(InkKit.heading(title))
+	head.add_child(InkKit.spacer())
+	if not narrow:
+		head.add_child(InkKit.label("%d / %d" % [carousel_idx + 1, n], 13, InkKit.COL_MUTED))
+	head.add_child(InkKit.Dots.new(carousel_idx, n))
+	v.add_child(head)
+
+	# Body: ‹ [slide] ›
+	var body := InkKit.hbox(4 if compact else 8)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	var prev := _chevron("‹", -1)
+	_btn["carousel_prev"] = prev
+	body.add_child(prev)
+	# Plain Control host so the slide can tween offsets (Containers own their children's).
+	var host := Control.new()
+	host.name = "Slide"
+	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	host.clip_contents = true
+	host.gui_input.connect(_on_carousel_input)
+	body.add_child(host)
+	var slide := _drifter_slide(c, narrow)
+	host.add_child(slide)
+	slide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if carousel_dir != 0:
+		InkKit.slide_in(slide, 40.0 * carousel_dir)
+		carousel_dir = 0
+	var next := _chevron("›", 1)
+	_btn["carousel_next"] = next
+	body.add_child(next)
+
+	# Sticky footer: SIGN stays in the thumb zone.
 	v.add_child(InkKit.hairline())
+	var foot := InkKit.hbox(10)
 	if c["signed"]:
-		v.add_child(InkKit.tag("Signed", InkKit.COL_CREAM, "✓"))
+		foot.add_child(InkKit.tag("Signed", InkKit.COL_CREAM, "✓"))
+		foot.custom_minimum_size.y = 48
 	else:
-		var b := InkKit.Btn.new(("SIGN · %d" if compact else "SIGN · %d SCRAP") % int(c["bounty"]), false)
-		b.set_disabled_state(be.scrap < int(c["bounty"]))
-		b.tapped.connect(func() -> void:
-			be.sign(i)
+		var sign := InkKit.Btn.new("SIGN · %d SCRAP" % int(c["bounty"]) if int(c["bounty"]) > 0 else "SIGN · FREE", true)
+		sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sign.set_disabled_state(be.scrap < int(c["bounty"]))
+		var idx := carousel_idx
+		sign.tapped.connect(func() -> void:
+			be.sign(idx)
 			render(false)
 		)
-		_btn["sign_%d" % i] = b
-		v.add_child(b)
-	return p
+		_btn["sign"] = sign
+		foot.add_child(sign)
+	v.add_child(foot)
+	return panel
+
+
+func _chevron(glyph: String, dir: int) -> Control:
+	var b := InkKit.Btn.new(glyph, false, 44)
+	b.add_theme_font_size_override("font_size", InkKit.fs(30))
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.custom_minimum_size.y = 96
+	b.tooltip_text = "Previous drifter" if dir < 0 else "Next drifter"
+	b.tapped.connect(func() -> void: step_carousel(dir))
+	return b
+
+
+func step_carousel(dir: int) -> void:
+	carousel_idx = posmod(carousel_idx + dir, be.board.size())
+	carousel_dir = dir
+	render(false)
+
+
+var _drag_x: float = 0.0
+
+
+func _on_carousel_input(e: InputEvent) -> void:
+	# Swipe on the slide: a 60px horizontal drag steps the carousel.
+	if e is InputEventScreenTouch or e is InputEventMouseButton:
+		if e.pressed:
+			_drag_x = 0.0
+	elif e is InputEventScreenDrag or (e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT):
+		_drag_x += e.relative.x
+		if absf(_drag_x) > 60.0:
+			var d := -1 if _drag_x > 0.0 else 1
+			_drag_x = 0.0
+			step_carousel(d)
+
+
+func _drifter_slide(c: Dictionary, narrow: bool) -> Control:
+	var g: int = c["grade"]
+	# Identity
+	var ident := InkKit.vbox(2)
+	var stars := "★".repeat(g) + "☆".repeat(3 - g)
+	ident.add_child(InkKit.tag("%s  %d★ grade" % [stars, g], InkKit.accent() if g == 3 else InkKit.COL_MUTED))
+	ident.add_child(InkKit.label(c["name"], 20 if compact else 26, InkKit.COL_CREAM, narrow))
+	ident.add_child(InkKit.label("%s · %s" % [c["origin"], c["class"]], 13 if compact else 14, InkKit.COL_MUTED, true))
+
+	var rig: Array = ORIGIN_RIG[c["origin"]]
+	var pal := DrifterRoster.get_palette_for(rig[1], int(c["look"]))
+	var model_w := 0.0 if narrow else ((170.0 if InkKit.text_scale <= 1.0 else 140.0) if compact else 150.0)
+	var model := _model_view(rig[0], pal, Vector2(model_w, 0), false, 0.35)
+	model.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	model.mouse_filter = Control.MOUSE_FILTER_PASS
+
+	if not compact:
+		# Wide: stats | model | gear, identity across the top.
+		var outer := InkKit.vbox(10)
+		outer.mouse_filter = Control.MOUSE_FILTER_PASS
+		outer.add_child(ident)
+		var row := InkKit.hbox(18)
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var stats := _might_block(c)
+		stats.custom_minimum_size.x = 190
+		stats.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(stats)
+		model.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(model)
+		var gear := _gear_block(c)
+		gear.custom_minimum_size.x = 200
+		gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(gear)
+		outer.add_child(row)
+		return outer
+
+	if narrow:
+		# Narrow: one vertical scroll, model on top as the centrepiece.
+		var nsc := ScrollContainer.new()
+		nsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var ncol := InkKit.vbox(8)
+		ncol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nsc.add_child(ncol)
+		model.custom_minimum_size = Vector2(0, 120)
+		model.size_flags_vertical = Control.SIZE_FILL
+		ncol.add_child(model)
+		ncol.add_child(ident)
+		ncol.add_child(_might_block(c))
+		ncol.add_child(_gear_block(c))
+		return nsc
+
+	# Compact: model on the left, identity + stats + gear scroll on the right.
+	var h := InkKit.hbox(10)
+	h.mouse_filter = Control.MOUSE_FILTER_PASS
+	h.add_child(model)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	h.add_child(sc)
+	var col := InkKit.vbox(8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(col)
+	col.add_child(ident)
+	col.add_child(_might_block(c))
+	col.add_child(_gear_block(c))
+	return h
+
+
+func _might_block(c: Dictionary) -> Control:
+	var v := InkKit.vbox(4)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(InkKit.label("M.I.G.H.T.", 11, InkKit.COL_MUTED))
+	var m: Array = c["might"]
+	for k in range(5):
+		var r := InkKit.hbox(8)
+		var name_l := InkKit.label(MockStoreBackend.MIGHT_KEYS[k], 13)
+		name_l.custom_minimum_size.x = (78.0 if not compact else 66.0) * InkKit.text_scale
+		r.add_child(name_l)
+		var bar := InkKit.StatBar.new(int(m[k]))
+		bar.custom_minimum_size.x = 30 if compact else 60
+		r.add_child(bar)
+		var val := InkKit.label(str(m[k]), 15)
+		val.custom_minimum_size.x = 22.0 * InkKit.text_scale
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		r.add_child(val)
+		v.add_child(r)
+	return v
+
+
+func _gear_block(c: Dictionary) -> Control:
+	var v := InkKit.vbox(3)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(InkKit.label("LOADOUT", 11, InkKit.COL_MUTED))
+	for sk in c["loadout"]:
+		v.add_child(InkKit.label("•  " + String(sk), 13, InkKit.COL_CREAM, true))
+	v.add_child(InkKit.spacer())
+	var perk: Array = c["perk"]
+	_gear_line(v, "ORIGIN PERK", perk[0], perk[1])
+	for t in c["traits"]:
+		_gear_line(v, "TRAIT", t[0], t[1])
+	var q: Array = c["quirk"]
+	_gear_line(v, "QUIRK", q[0], q[1])
+	return v
+
+
+func _gear_line(v: VBoxContainer, kind: String, title: String, effect: String) -> void:
+	var h := InkKit.hbox(6)
+	h.add_child(InkKit.label(kind, 11, InkKit.COL_MUTED))
+	h.add_child(InkKit.label(title, 13, InkKit.COL_CREAM, true))
+	v.add_child(h)
+	v.add_child(InkKit.label(effect, 12, InkKit.COL_MUTED, true))
 
 
 func _reveal_cards() -> void:
-	var cards := find_child("Cards", true, false)
-	if cards:
-		InkKit.cascade(cards.get_children())
+	var slide := find_child("Slide", true, false)
+	if slide:
+		InkKit.cascade(slide.get_children())
 
 
 func _use_beacon(tuned: bool, origin: String, force_dry: bool = false) -> void:
 	var r := be.use_beacon(tuned, origin, force_dry)
 	tuned_picker_open = false
+	carousel_idx = 0
 	render(false)
 	_reveal_cards()
 	if r.get("forced", false):
@@ -651,42 +822,9 @@ func _item_detail(id: String) -> Control:
 func _try_on(it: Dictionary) -> Control:
 	var v := InkKit.vbox(6)
 	v.custom_minimum_size = Vector2(240 if not compact else 190, 0)
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.custom_minimum_size = Vector2(240 if not compact else 190, 210 if not compact else 150)
-	var sv := SubViewport.new()
-	sv.own_world_3d = true
-	sv.transparent_bg = true
-	sv.msaa_3d = Viewport.MSAA_DISABLED
-	svc.add_child(sv)
-	var cam := Camera3D.new()
-	cam.position = Vector3(0, 1.25, 3.2)
-	cam.rotation_degrees = Vector3(-6, 0, 0)
-	cam.fov = 40
-	sv.add_child(cam)
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-40, 30, 0)
-	sv.add_child(light)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.55, 0.55, 0.62)
-	env.environment.background_mode = Environment.BG_CLEAR_COLOR
-	sv.add_child(env)
-	_try_on_pivot = Node3D.new()
-	sv.add_child(_try_on_pivot)
-	var actor := DrifterActor3D.new()
-	_try_on_pivot.add_child(actor)
 	var pal_key: String = it["palette"] if try_on_after else "base"
 	var with_acc: bool = try_on_after and it.get("accessory", false)
-	# DrifterActor3D.setup() reads global transforms, so run it once in the tree.
-	actor.ready.connect(func() -> void:
-		actor.setup({"id": "vega", "species": "human", "faction": "player", "slot_index": 0}, TRY_ON_PALETTES[pal_key], Vector3.ZERO)
-		actor.rotation.y = -PI * 0.5
-		if with_acc:
-			_add_accessories(actor)
-	, CONNECT_ONE_SHOT)
-	_try_on_actor = actor
+	var svc := _model_view("human", TRY_ON_PALETTES[pal_key], Vector2(240 if not compact else 190, 210 if not compact else 150), with_acc, 0.6)
 	v.add_child(svc)
 	var tog := InkKit.hbox(6)
 	var b1 := InkKit.Btn.new("YOURS", not try_on_after)
@@ -707,6 +845,46 @@ func _try_on(it: Dictionary) -> Control:
 	tog.add_child(b2)
 	v.add_child(tog)
 	return v
+
+
+## A turntable 3D view of one drifter rig (Saloon centrepiece, Trading Post try-on).
+func _model_view(species: String, palette: Dictionary, min_size: Vector2, accessories: bool, spin: float) -> SubViewportContainer:
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.custom_minimum_size = min_size
+	var sv := SubViewport.new()
+	sv.own_world_3d = true
+	sv.transparent_bg = true
+	sv.msaa_3d = Viewport.MSAA_DISABLED
+	svc.add_child(sv)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 1.1, 4.0)
+	cam.rotation_degrees = Vector3(-4, 0, 0)
+	cam.fov = 40
+	sv.add_child(cam)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-40, 30, 0)
+	sv.add_child(light)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.55, 0.55, 0.62)
+	env.environment.background_mode = Environment.BG_CLEAR_COLOR
+	sv.add_child(env)
+	var pivot := Node3D.new()
+	sv.add_child(pivot)
+	var actor := DrifterActor3D.new()
+	pivot.add_child(actor)
+	# DrifterActor3D.setup() reads global transforms, so run it once in the tree.
+	actor.ready.connect(func() -> void:
+		actor.setup({"id": "preview", "species": species, "faction": "player", "slot_index": 0}, palette, Vector3.ZERO)
+		actor.rotation.y = -PI * 0.5
+		if accessories:
+			_add_accessories(actor)
+	, CONNECT_ONE_SHOT)
+	_try_on_actor = actor
+	_spin.append([pivot, spin])
+	return svc
 
 
 func _add_accessories(actor: Node3D) -> void:
@@ -735,8 +913,11 @@ func _add_accessories(actor: Node3D) -> void:
 
 
 func _process(delta: float) -> void:
-	if is_instance_valid(_try_on_pivot) and not InkKit.reduced_motion:
-		_try_on_pivot.rotation.y += delta * 0.6
+	if InkKit.reduced_motion:
+		return
+	for sp in _spin:
+		if is_instance_valid(sp[0]):
+			(sp[0] as Node3D).rotation.y += delta * float(sp[1])
 
 
 # ============================================================================
@@ -963,19 +1144,12 @@ func _show_toast(t: String) -> void:
 	_ui.add_child(p)
 	p.anchor_left = 0.5
 	p.anchor_right = 0.5
-	p.anchor_top = 1.0
-	p.anchor_bottom = 1.0
-	p.offset_left = -260
-	p.offset_right = 260
-	# Compact: toast at the top so it never covers thumb-zone buttons.
-	if compact:
-		p.anchor_top = 0.0
-		p.anchor_bottom = 0.0
-		p.offset_top = 6
-		p.offset_bottom = 46
-	else:
-		p.offset_top = -70
-		p.offset_bottom = -18
+	p.offset_left = -200
+	p.offset_right = 200
+	# Top of the screen in every layout: all action buttons live in sticky bottom footers.
+	var top_h := 52.0 if compact else 60.0
+	p.offset_top = top_h + 6
+	p.offset_bottom = top_h + 48
 	InkKit.slide_in(p, 0.0)
 	var tw := p.create_tween()
 	tw.tween_interval(3.0)

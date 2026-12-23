@@ -40,12 +40,13 @@ func run(p_ui: Node, quit_after: bool) -> void:
 	ui._use_beacon(false, "", true)
 	await _wait(3.0)
 	await tap("use_beacon", 3.5)
-	await tap("sign_0", 1.6)
-	var signed := false
+	# Carousel: page through the board, sign the guaranteed 3★
 	for i in range(3):
-		if not signed and ui.be.board[i]["grade"] == 3 and not ui.be.board[i]["signed"]:
-			await tap("sign_%d" % i, 1.8)
-			signed = true
+		if ui.be.board[ui.carousel_idx]["grade"] == 3 and not ui.be.board[ui.carousel_idx]["signed"]:
+			await tap("sign", 2.0)
+			break
+		await tap("carousel_next", 2.2)
+	await tap("carousel_prev", 2.0)
 	# Tuned Beacon: Origin picker shows the locked Origin
 	await tap("use_tuned", 2.5)
 	await tap("origin_Signal Mystic", 3.0)
@@ -116,6 +117,7 @@ func shots(p_ui: Node, dir: String) -> void:
 			ui.close_modal()
 			ui.be.pity = 4
 			ui._use_beacon(false, "")],
+		["beacon_board_next", func() -> void: ui.step_carousel(1)],
 		["tuned_picker", func() -> void:
 			ui.tuned_picker_open = true
 			ui.render(false)],

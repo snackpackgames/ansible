@@ -28,7 +28,44 @@ const STORE_NAMES := {
 	"Web": "Paddle (merchant of record)",
 	"Steam": "Steam",
 }
-const CLASSES := ["Gunslinger", "Sawbones", "Tinker", "Brawler", "Hexer"]
+# Battle Classes and skill names from resolution 0008 / sim-core's roster.
+const CLASSES := ["Gunslinger", "Vanguard", "Shaman", "Bounty Hunter", "Demolitionist"]
+const CLASS_SKILLS := {
+	"Gunslinger": ["Quickdraw", "Fan the Hammer", "Bounty Mark", "Tracer Tag"],
+	"Vanguard": ["Aegis Stance", "Duster Guard", "Canyon Breaker", "Plasma Maul"],
+	"Shaman": ["Ansible Mend", "Relay Surge", "Holo-Lasso", "Overclock"],
+	"Bounty Hunter": ["Bounty Mark", "Holo-Lasso", "Tracer Tag", "Void Carbine"],
+	"Demolitionist": ["Scatter Blast", "Cinder Barrage", "Neon Flare", "Overclock Surge"],
+}
+# Resolution 0012: 65-point Lv.1 M.I.G.H.T. baselines and 3-perk pools per Origin.
+const MIGHT_KEYS := ["Moxie", "Ironsight", "Grit", "Hustle", "Tech"]
+const ORIGIN_BASE := {
+	"Cyber-Drifter": [13, 16, 10, 16, 10],
+	"Signal Mystic": [15, 10, 11, 12, 17],
+	"Model Y33-H4W": [10, 14, 17, 11, 13],
+	"Indemnitor": [14, 10, 14, 12, 15],
+}
+const ORIGIN_PERKS := {
+	"Cyber-Drifter": [["Hair-Trigger", "Acts sooner on turn 1"], ["Silver Tongue", "Edge in Narrative and Crossfire"], ["Wire-Reflex", "Small evasion and crit boost"]],
+	"Signal Mystic": [["Harmonic Relay", "Stronger buffs and shields"], ["Deep-Band Telemetry", "More Intel from scanning"], ["Static Intuition", "Status resist and potency"]],
+	"Model Y33-H4W": [["Reinforced Frame", "More HP and mitigation"], ["Servo Workhorse", "Better Builder and Defender"], ["Stampede Plating", "Stronger Guard and Taunt"]],
+	"Indemnitor": [["Talisman Seal", "Resists statuses"], ["Void-Touched Reach", "Debuff and salvage edge"], ["Uncanny Aura", "Crossfire and Narrative oddities"]],
+}
+const TRAITS := [
+	["Iron-Hide", "+2 Grit"], ["Dead-Eye", "+2 Ironsight"], ["Wire-Savvy", "+2 Tech"], ["Tall-Tale", "+2 Moxie"],
+	["Quick-Spur", "+2 Hustle"], ["Quick-Draw", "Acts sooner on turn 1"], ["Last-Stand", "Crit and mitigation below 35% HP"],
+	["Like-Kilkenny-Cats", "+15% Crossfire damage"], ["Resilient", "+20% status resist"], ["Busy-Hands", "+15% as Builder"],
+	["Signal-Archivist", "+15% as Researcher"], ["Eagle-Eyed", "+15% as Defender"], ["Scrap-Hound", "+15% Scrap"],
+	["Clued-In", "+15% Intel"], ["Smooth-Talker", "Bonus on parley checks"],
+]
+const QUIRKS := [
+	["Glass-Jaw", "-2 Grit"], ["Shaky-Hands", "-2 Ironsight"], ["Static-Fingers", "-2 Tech"], ["Lone-Wolf", "-2 Moxie"],
+	["Lead-Boots", "-2 Hustle"], ["Reckless", "-15% mitigation on Guard"], ["Weak-Constitution", "-20% status resist"],
+	["Slacker", "-15% Outpost output"], ["Hoarder", "-10% Flee chance"], ["Outlaw", "Penalty on parley checks"],
+]
+const EXCLUSIVE := {"Iron-Hide": "Glass-Jaw", "Dead-Eye": "Shaky-Hands", "Wire-Savvy": "Static-Fingers",
+	"Tall-Tale": "Lone-Wolf", "Quick-Spur": "Lead-Boots", "Resilient": "Weak-Constitution",
+	"Smooth-Talker": "Outlaw", "Busy-Hands": "Slacker", "Signal-Archivist": "Slacker", "Eagle-Eyed": "Slacker"}
 const NAMES := ["Vega Calloway", "Krix-of-Nine", "Syl Ombrel", "Juno Reyes", "Hale Dorsey", "Tamsin Vey",
 	"Ox Barrow", "Ines Laffer", "Pike Ardent", "Rook Mallow", "Wren Okafor", "Silas Thorn"]
 
@@ -115,15 +152,41 @@ func _init(seed: int = 115) -> void:
 
 # --- Saloon ------------------------------------------------------------------
 func _candidate(grade: int, origin: String) -> Dictionary:
+	# 0012: Origin baseline, ±2 roll per stat, +5 / +10 total at 2★ / 3★.
+	var base: Array = ORIGIN_BASE[origin]
 	var stats := []
 	for i in range(5):
-		stats.append(rng.randi_range(6, 10) + grade * 2)
+		stats.append(int(base[i]) + rng.randi_range(-2, 2) + (grade - 1))
+	var cls: String = CLASSES[rng.randi_range(0, CLASSES.size() - 1)]
+	var pool: Array = (CLASS_SKILLS[cls] as Array).duplicate()
+	var loadout := []
+	for i in range(3):
+		loadout.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+	var traits := []
+	while traits.size() < (1 if grade == 1 else 2):
+		var t: Array = TRAITS[rng.randi_range(0, TRAITS.size() - 1)]
+		if not traits.has(t):
+			traits.append(t)
+	var quirk: Array = []
+	while quirk.is_empty():
+		var q: Array = QUIRKS[rng.randi_range(0, QUIRKS.size() - 1)]
+		var clash := false
+		for t in traits:
+			if EXCLUSIVE.get(t[0], "") == q[0]:
+				clash = true
+		if not clash:
+			quirk = q
 	return {
 		"name": NAMES[rng.randi_range(0, NAMES.size() - 1)],
 		"grade": grade,
 		"origin": origin,
-		"class": CLASSES[rng.randi_range(0, CLASSES.size() - 1)],
+		"class": cls,
 		"might": stats,
+		"perk": ORIGIN_PERKS[origin][rng.randi_range(0, 2)],
+		"traits": traits,
+		"quirk": quirk,
+		"loadout": loadout,
+		"look": rng.randi_range(0, 2),
 		"bounty": [0, 40, 120, 300][grade],
 		"signed": false,
 	}
