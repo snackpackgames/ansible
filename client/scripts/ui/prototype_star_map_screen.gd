@@ -28,6 +28,7 @@ var _variant_root: Control
 var _modal_layer: Control
 var _confirm_modal_open: bool = false
 var _crew_modal_open: bool = false
+var _inventory_modal_open: bool = false
 var _screenshot_path: String = ""
 var _screenshot_frames_left: int = -1
 
@@ -105,6 +106,8 @@ func _parse_cli_args() -> void:
 			phone_sim_mode = true
 		elif a == "--crew":
 			crew_panel_expanded = true
+		elif a == "--inventory":
+			_inventory_modal_open = true
 		elif a.begins_with("--select="):
 			select_arg = a.substr(9)
 		elif a == "--confirm":
@@ -116,6 +119,8 @@ func _parse_cli_args() -> void:
 		model.select_node(select_arg)
 	if _confirm_modal_open:
 		call_deferred("_open_jump_confirm_modal")
+	elif _inventory_modal_open:
+		call_deferred("_open_inventory_modal")
 	elif crew_panel_expanded and phone_sim_mode and current_variant == "D":
 		call_deferred("_open_mobile_crew_modal")
 
@@ -228,6 +233,11 @@ func _input(event: InputEvent) -> void:
 	if _crew_modal_open:
 		if k.keycode == KEY_ESCAPE:
 			_close_mobile_crew_modal()
+			get_viewport().set_input_as_handled()
+		return
+	if _inventory_modal_open:
+		if k.keycode == KEY_ESCAPE:
+			_close_inventory_modal()
 			get_viewport().set_input_as_handled()
 		return
 	if k.keycode == KEY_ESCAPE and not model.selected_node_id.is_empty():
@@ -1019,18 +1029,20 @@ func _build_variant_d_skeleton() -> void:
 
 
 func _make_starlight_ink_bleed_panel(accent_override: Variant = null) -> PanelContainer:
-	## Authentic Starlight Ink organic torn-edge panel (NO outer box border) configured for
-	## zero-padding full-bleed artwork clipped smoothly to the organic torn silhouette.
+	## Authentic Starlight Ink organic torn-edge panel (NO outer box border).
+	## Enforces >= MIN_INNER_PADDING (8px) inside the torn ink silhouette on all 4 sides
+	## so full-bleed icons & portraits stay strictly contained within the panel.
 	var p := SIC.StarlightInkPanel.new()
 	p.opaque_override = false
-	p.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxTexture.new()
 	sb.texture = SIC.white_texture()
-	sb.content_margin_left = 0
-	sb.content_margin_right = 0
-	sb.content_margin_top = 0
-	sb.content_margin_bottom = 0
+	var pad := SIC.MIN_INNER_PADDING
+	var tear := SIC.TORN_EDGE_INSET
+	sb.content_margin_left = tear + pad
+	sb.content_margin_right = tear + pad
+	sb.content_margin_top = 2 + pad
+	sb.content_margin_bottom = tear + pad
 	p.add_theme_stylebox_override("panel", sb)
 	if accent_override != null:
 		p.shader_material.set_shader_parameter("accent_color", accent_override)
@@ -1058,45 +1070,49 @@ func _refresh_variant_d() -> void:
 		_d_popover_panel.queue_free()
 		_d_popover_panel = null
 
-	# 1. Ship Status — Starlight Ink torn-edge panel + full-bleed Ship Art + Hull HP Bar + JUMPS: Pips
+	# 1. Ship Status — Starlight Ink torn-edge panel (min 8px inner padding on all sides)
+	#    Contained full-bleed Ship Art + Hull HP Bar + Weight Bar + View Inventory link + JUMPS: Pips
 	var ship := model.get_ship()
 	var s_accent: Color = _pal()["danger"] if (model.jury_rigged or model.jumps_remaining <= 2) else _pal()["primary"]
 	var ship_card := _make_starlight_ink_bleed_panel(s_accent)
 	_d_ship_slot.add_child(ship_card)
 
 	var sh_hb := HBoxContainer.new()
-	sh_hb.add_theme_constant_override("separation", 0)
+	sh_hb.add_theme_constant_override("separation", 10)
 	ship_card.add_child(sh_hb)
 
-	# Full-bleed ship artwork flush to top, left, and bottom organic edges
-	sh_hb.add_child(_make_ship_art(72 if phone_sim_mode else 92, 60 if phone_sim_mode else 76, true))
+	# Full-bleed ship artwork contained cleanly inside the Starlight Ink panel padding
+	sh_hb.add_child(_make_ship_art(66 if phone_sim_mode else 84, 72 if phone_sim_mode else 88, true))
 
 	var sh_vb := VBoxContainer.new()
 	sh_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sh_vb.add_theme_constant_override("separation", 3 if phone_sim_mode else 4)
-	sh_hb.add_child(_pad_box(sh_vb, 10, 12, 6, 8))
+	sh_vb.add_theme_constant_override("separation", 4)
+	sh_hb.add_child(sh_vb)
 
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 8)
-	sh_vb.add_child(name_row)
-	name_row.add_child(_make_label(
+	sh_vb.add_child(_make_label(
 		"%s%s" % [ship["name"], " · Jury-Rigged" if model.jury_rigged else ""],
 		"HeaderSlab",
 		_pal()["danger"] if model.jury_rigged else _pal()["primary"]
 	))
-	if not phone_sim_mode:
-		name_row.add_child(_make_label(
-			"%d/%d WU · %d Intel" % [model.cargo_used, model.cargo_max, model.intel_banked],
-			"MicroChrome",
-			_pal()["text_secondary"]
-		))
 
 	# Ship Hull HP bar labeled directly on top
 	var ship_hp_cur := 48 if model.jury_rigged else 92
 	var ship_hp_col: Color = _pal()["danger"] if ship_hp_cur <= 50 else _pal()["buff"]
 	var ship_hp_bar := WIDGETS.LabeledVitalBar.new()
-	ship_hp_bar.setup("HULL", ship_hp_cur, 100, ship_hp_col, phone_sim_mode, 150.0 if phone_sim_mode else 210.0)
+	ship_hp_bar.setup("HULL", ship_hp_cur, 100, ship_hp_col, phone_sim_mode, 140.0 if phone_sim_mode else 200.0)
 	sh_vb.add_child(ship_hp_bar)
+
+	# Cargo Weight bar directly below Hull HP (Intel moved out into View Inventory modal)
+	var wt_ratio := float(model.cargo_used) / float(maxi(1, model.cargo_max))
+	var wt_col: Color = _pal()["danger"] if wt_ratio >= 0.90 else (_pal()["secondary"] if wt_ratio >= 0.70 else SIC.COL_CARTRIDGE)
+	var weight_bar := WIDGETS.LabeledVitalBar.new()
+	weight_bar.setup("WEIGHT", model.cargo_used, model.cargo_max, wt_col, phone_sim_mode, 140.0 if phone_sim_mode else 200.0, " WU")
+	sh_vb.add_child(weight_bar)
+
+	# Text link directly underneath the weight bar
+	var inv_link := _make_text_link("View Inventory ▸")
+	inv_link.pressed.connect(_open_inventory_modal)
+	sh_vb.add_child(inv_link)
 
 	# Horizontal JUMPS: pips gauge (filled = available, empty = used capacity)
 	var fuel_gauge := WIDGETS.FuelPipsGauge.new()
@@ -1104,28 +1120,24 @@ func _refresh_variant_d() -> void:
 	fuel_gauge.setup(model.jumps_remaining, model.jumps_max, preview_spend, phone_sim_mode)
 	sh_vb.add_child(fuel_gauge)
 
-	# 2. Dedicated WARNING Threat Panel — Starlight Ink torn-edge panel + full-bleed Thumbnail + Circular Clock Wheel
+	# 2. Dedicated WARNING Threat Panel — Starlight Ink torn-edge panel + contained full-bleed Thumbnail + Circular Clock Wheel
 	var t_accent: Color = _pal()["danger"] if model.threat_clock <= 3 else _pal()["secondary"]
 	var threat_panel := _make_starlight_ink_bleed_panel(t_accent)
 	_d_threat_slot.add_child(threat_panel)
 
 	var th_hb := HBoxContainer.new()
-	th_hb.add_theme_constant_override("separation", 0)
+	th_hb.add_theme_constant_override("separation", 10)
+	th_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	threat_panel.add_child(th_hb)
 
 	var thumb := WIDGETS.ThreatThumbnail.new()
 	thumb.setup(3, phone_sim_mode, true)
 	th_hb.add_child(thumb)
 
-	var th_body := HBoxContainer.new()
-	th_body.add_theme_constant_override("separation", 10)
-	th_body.alignment = BoxContainer.ALIGNMENT_CENTER
-	th_hb.add_child(_pad_box(th_body, 10, 12, 6, 8))
-
 	var th_info := VBoxContainer.new()
 	th_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	th_info.add_theme_constant_override("separation", 1)
-	th_body.add_child(th_info)
+	th_hb.add_child(th_info)
 
 	th_info.add_child(_make_label("⚠ WARNING", "MicroChrome", t_accent))
 	th_info.add_child(_make_label("Void Raider Raid", "HeaderSlab", _pal()["text_primary"]))
@@ -1133,7 +1145,7 @@ func _refresh_variant_d() -> void:
 
 	var wheel := WIDGETS.ThreatClockWheel.new()
 	wheel.setup(model.threat_clock, 12, "Cycles", phone_sim_mode)
-	th_body.add_child(wheel)
+	th_hb.add_child(wheel)
 
 	# 3. Left-Side Crew Status Section (same horizontal width as Ship Status!)
 	var crew := _get_mock_crew()
@@ -1236,7 +1248,7 @@ func _build_ap_cylinder_header_card(compact: bool) -> Control:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 10)
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	card.add_child(_pad_box(hb, 12, 12, 6, 8))
+	card.add_child(hb)
 
 	var cyl := SIC.RevolverCylinderGauge.new()
 	cyl.set_ap(4, 5) # 4/5 starting Cylinder AP with borrowed Guest deployed
@@ -1260,10 +1272,10 @@ func _build_crew_member_card(member: Dictionary, compact: bool) -> Control:
 	var card := _make_starlight_ink_bleed_panel(accent)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 0)
+	hb.add_theme_constant_override("separation", 10)
 	card.add_child(hb)
 
-	# Full-bleed Drifter portrait flush to left/top/bottom organic torn edges
+	# Full-bleed Drifter portrait contained cleanly inside the Starlight Ink panel padding
 	var portrait := WIDGETS.DrifterPortrait.new()
 	portrait.setup(String(member["origin"]), accent, is_guest, compact)
 	hb.add_child(portrait)
@@ -1271,7 +1283,7 @@ func _build_crew_member_card(member: Dictionary, compact: bool) -> Control:
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 3)
-	hb.add_child(_pad_box(vb, 9, 10, 6, 8))
+	hb.add_child(vb)
 
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 6)
@@ -1362,6 +1374,131 @@ func _close_mobile_crew_modal() -> void:
 	if _modal_layer != null:
 		_modal_layer.visible = false
 		_clear_children(_modal_layer)
+
+
+func _open_inventory_modal() -> void:
+	## Rough placeholder mock for Expedition Cargo Hold (Intel + Scrap/Salvage grid).
+	## Full UX & jettison rules belong to a dedicated Expedition Inventory ticket.
+	_confirm_modal_open = false
+	_crew_modal_open = false
+	_inventory_modal_open = true
+	_clear_children(_modal_layer)
+	_modal_layer.visible = true
+
+	var dim := Button.new()
+	dim.flat = false
+	dim.focus_mode = Control.FOCUS_NONE
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim_sb := StyleBoxFlat.new()
+	dim_sb.bg_color = Color(0.03, 0.02, 0.05, 0.72)
+	for st in ["normal", "hover", "pressed"]:
+		dim.add_theme_stylebox_override(st, dim_sb)
+	dim.pressed.connect(_close_inventory_modal)
+	_modal_layer.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_modal_layer.add_child(center)
+
+	var modal := SIC.StarlightInkPanel.new()
+	modal.opaque_override = false
+	modal.custom_minimum_size = Vector2(minf(_stage.size.x * 0.86, 520.0), 0)
+	center.add_child(modal)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	modal.add_child(outer)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	outer.add_child(head)
+	var title := _make_label("EXPEDITION INVENTORY", "HeaderSlab", _pal()["primary"])
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(_make_floating_chip("ROUGH MOCK", _pal()["text_secondary"]))
+	var close_b := _make_small_btn("✕")
+	close_b.pressed.connect(_close_inventory_modal)
+	head.add_child(close_b)
+
+	# Weight bar + Intel counter + Liquid Scrap summary
+	var top_stats := HBoxContainer.new()
+	top_stats.add_theme_constant_override("separation", 10)
+	top_stats.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_child(top_stats)
+
+	var wt_bar := WIDGETS.LabeledVitalBar.new()
+	wt_bar.setup("WEIGHT", model.cargo_used, model.cargo_max, SIC.COL_CARTRIDGE, phone_sim_mode, 180.0, " WU")
+	top_stats.add_child(wt_bar)
+	top_stats.add_child(_make_floating_chip("Intel: %d" % model.intel_banked, _pal()["buff"]))
+	top_stats.add_child(_make_floating_chip("Scrap: %d" % model.scrap_carried, _pal()["secondary"]))
+
+	outer.add_child(_make_label("CARGO HOLD — SALVAGE & SCRAP", "MicroChrome", _pal()["text_secondary"]))
+
+	# Rough 4x3 grid inventory for Salvage / Scrap items
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	outer.add_child(grid)
+
+	var mock_slots: Array[Dictionary] = [
+		{"name": "Ion Coil", "wu": "3 WU", "val": "18 Scrap", "filled": true},
+		{"name": "Hull Plate", "wu": "5 WU", "val": "24 Scrap", "filled": true},
+		{"name": "Nav Beacon", "wu": "2 WU", "val": "30 Scrap", "filled": true},
+	]
+	for i in range(12):
+		var slot := PanelContainer.new()
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.custom_minimum_size = Vector2(96 if phone_sim_mode else 108, 58 if phone_sim_mode else 66)
+		var slot_sb := StyleBoxFlat.new()
+		var has_item := i < mock_slots.size()
+		slot_sb.bg_color = Color(0.11, 0.10, 0.15, 0.92) if has_item else Color(0.06, 0.05, 0.08, 0.65)
+		slot_sb.border_color = SIC.COL_CARTRIDGE if has_item else Color(0.45, 0.43, 0.50, 0.25)
+		slot_sb.set_border_width_all(1)
+		slot_sb.set_corner_radius_all(3)
+		slot_sb.content_margin_left = 8
+		slot_sb.content_margin_right = 8
+		slot_sb.content_margin_top = 6
+		slot_sb.content_margin_bottom = 6
+		slot.add_theme_stylebox_override("panel", slot_sb)
+		grid.add_child(slot)
+
+		if has_item:
+			var it: Dictionary = mock_slots[i]
+			var ivb := VBoxContainer.new()
+			ivb.add_theme_constant_override("separation", 1)
+			slot.add_child(ivb)
+			ivb.add_child(_make_label(String(it["name"]), "MicroChrome", _pal()["text_primary"]))
+			ivb.add_child(_make_label(String(it["wu"]), "MicroChrome", _pal()["secondary"]))
+			ivb.add_child(_make_label(String(it["val"]), "MicroChrome", _pal()["text_secondary"]))
+
+
+func _close_inventory_modal() -> void:
+	_inventory_modal_open = false
+	if _modal_layer != null:
+		_modal_layer.visible = false
+		_clear_children(_modal_layer)
+
+
+func _make_text_link(txt: String) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.flat = true
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(0, 22)
+	var f := AccessibilitySettings.get_role_font("MicroChrome")
+	if f != null:
+		b.add_theme_font_override("font", f)
+	b.add_theme_font_size_override("font_size", 12 if phone_sim_mode else 13)
+	b.add_theme_color_override("font_color", _pal()["primary"])
+	b.add_theme_color_override("font_hover_color", _pal()["text_primary"])
+	b.add_theme_color_override("font_pressed_color", _pal()["secondary"])
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(st, empty)
+	return b
 
 
 func _animate_crew_slide_in(box: VBoxContainer) -> void:

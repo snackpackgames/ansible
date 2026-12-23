@@ -88,6 +88,7 @@ class LabeledVitalBar:
 	var current_val: int = 80
 	var max_val: int = 100
 	var prefix: String = "HP"
+	var unit_suffix: String = ""
 	var fill_color: Color = Color(0.29, 0.95, 0.63, 1.0)
 	var compact: bool = false
 
@@ -96,12 +97,13 @@ class LabeledVitalBar:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		custom_minimum_size = Vector2(120, 18)
 
-	func setup(p_prefix: String, p_cur: int, p_max: int, p_color: Color, p_compact: bool = false, p_min_w: float = 128.0) -> void:
+	func setup(p_prefix: String, p_cur: int, p_max: int, p_color: Color, p_compact: bool = false, p_min_w: float = 128.0, p_suffix: String = "") -> void:
 		prefix = p_prefix
 		current_val = maxi(0, p_cur)
 		max_val = maxi(1, p_max)
 		fill_color = p_color
 		compact = p_compact
+		unit_suffix = p_suffix
 		custom_minimum_size = Vector2(p_min_w, 16.0 if compact else 18.0)
 		queue_redraw()
 
@@ -125,7 +127,7 @@ class LabeledVitalBar:
 		draw_rect(r, Color(fill_color.r, fill_color.g, fill_color.b, 0.45), false, 1.0)
 
 		# High-contrast numeric readout directly on top of the bar (shadow + cream ink)
-		var txt := "%s %d/%d" % [prefix, current_val, max_val]
+		var txt := "%s %d/%d%s" % [prefix, current_val, max_val, unit_suffix]
 		var fsize := 10 if compact else 11
 		var tsz := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
 		var tx := (size.x - tsz.x) * 0.5

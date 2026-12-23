@@ -35,7 +35,9 @@ const COL_SPENT := Color(0.28, 0.26, 0.30, 0.45)
 const COL_HAIRLINE := Color(0.86, 0.84, 0.80, 0.20)
 
 const MIN_TOUCH := 48.0
-const PANEL_MARGIN := 16
+const MIN_INNER_PADDING := 8
+const TORN_EDGE_INSET := 6
+const PANEL_MARGIN := 12
 const TORN_DEPTH := 5.5
 
 static var _white_tex: ImageTexture = null
@@ -112,11 +114,11 @@ class StarlightInkPanel:
 		material = shader_material
 		var sb := StyleBoxTexture.new()
 		sb.texture = StarlightInkComponents.white_texture()
-		var pad := StarlightInkComponents.PANEL_MARGIN
-		var tear_pad := int(ceil(StarlightInkComponents.TORN_DEPTH))
+		var pad := maxi(StarlightInkComponents.MIN_INNER_PADDING, StarlightInkComponents.PANEL_MARGIN)
+		var tear_pad := StarlightInkComponents.TORN_EDGE_INSET
 		sb.content_margin_left = pad + tear_pad
 		sb.content_margin_right = pad + tear_pad
-		sb.content_margin_top = pad
+		sb.content_margin_top = pad + 2
 		sb.content_margin_bottom = pad + tear_pad
 		add_theme_stylebox_override("panel", sb)
 		apply_settings()
