@@ -22,6 +22,8 @@ const NODE_TOUCH_HIT_RADIUS_PX: float = 30.0 # 60dp diameter >= 48dp floor
 
 var model: PrototypeStarMapModel
 var show_diegetic_halo: bool = false
+var popover_tether_target: Vector2 = Vector2.ZERO
+var popover_tether_active: bool = false
 var safe_focus_margin_right: float = 0.0
 var safe_focus_margin_left: float = 0.0
 var safe_focus_margin_bottom: float = 0.0
@@ -349,6 +351,17 @@ func _draw() -> void:
 	# 7. Variant B diegetic radial halo around selected POI
 	if show_diegetic_halo and not model.selected_node_id.is_empty() and model.selected_node_id != model.current_node_id:
 		_draw_diegetic_halo(model.selected_node_id, col_primary, col_secondary, col_danger, col_text, font_mono)
+
+	# 8. Variant D popover tether line connecting selected node to its anchored popover
+	if popover_tether_active and not model.selected_node_id.is_empty() and model.nodes.has(model.selected_node_id):
+		var sp := world_to_screen(model.nodes[model.selected_node_id]["pos"])
+		var locked := model.is_node_hard_locked(model.selected_node_id)
+		var t_col := col_danger if locked else col_primary
+		var dir := (popover_tether_target - sp).normalized()
+		var p_start := sp + dir * 24.0
+		draw_line(p_start, popover_tether_target, Color(t_col.r, t_col.g, t_col.b, 0.78), 1.8, true)
+		draw_circle(p_start, 3.0, t_col)
+		draw_circle(popover_tether_target, 3.0, t_col)
 
 
 func _draw_grid_and_stars(col_primary: Color, col_muted: Color) -> void:

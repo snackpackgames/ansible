@@ -4,8 +4,8 @@
 #   .\scripts\run_star_map_prototype.ps1
 #   .\scripts\run_star_map_prototype.ps1 -Variant B -Ship 1 -Phone
 param(
-    [ValidateSet("A", "B", "C")]
-    [string]$Variant = "A",
+    [ValidateSet("A", "B", "C", "D")]
+    [string]$Variant = "D",
     [int]$Ship = 0,
     [switch]$Jury,
     [switch]$Phone

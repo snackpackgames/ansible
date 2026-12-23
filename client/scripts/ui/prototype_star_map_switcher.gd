@@ -10,14 +10,15 @@ signal jury_rigged_toggled
 signal viewport_mode_toggled
 signal reset_requested
 
-const VARIANTS: Array[String] = ["A", "B", "C"]
+const VARIANTS: Array[String] = ["A", "B", "C", "D"]
 const VARIANT_NAMES: Dictionary = {
 	"A": "A · Chart & Drawer",
 	"B": "B · Thumb-Arc Deck",
 	"C": "C · Tactical Radar Split",
+	"D": "D · Hybrid Frontier",
 }
 
-var current_index: int = 0
+var current_index: int = 3
 var _label: Label
 var _ship_btn: Button
 var _jury_btn: Button

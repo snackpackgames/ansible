@@ -9,12 +9,13 @@ extends Control
 ##   Variant C: Tactical Radar Split (Persistent scrollable contact roster + live map pane)
 
 const SIC := preload("res://scripts/ui/starlight_ink_components.gd")
+const WIDGETS := preload("res://scripts/ui/prototype_star_map_widgets.gd")
 
 const PHONE_SIM_SIZE := Vector2(844, 390)
 
 var model: PrototypeStarMapModel
 var switcher: PrototypeStarMapSwitcher
-var current_variant: String = "A"
+var current_variant: String = "D"
 var phone_sim_mode: bool = false
 
 var _backdrop: ColorRect
@@ -89,10 +90,13 @@ func _parse_cli_args() -> void:
 	for a in args:
 		if a.begins_with("--variant="):
 			var v := a.substr(10).to_upper()
-			if v in ["A", "B", "C"]:
+			if v in ["A", "B", "C", "D"]:
 				current_variant = v
 		elif a.begins_with("--ship="):
 			model.set_ship_preset(int(a.substr(7)))
+		elif a.begins_with("--used-fuel="):
+			var spent := int(a.substr(12))
+			model.jumps_remaining = maxi(0, model.jumps_max - spent)
 		elif a == "--jury":
 			model.set_jury_rigged(true)
 		elif a == "--compact" or a == "--phone":
@@ -111,6 +115,8 @@ func _parse_cli_args() -> void:
 
 
 func _process(_delta: float) -> void:
+	if current_variant == "D":
+		_position_variant_d_popover()
 	if _screenshot_frames_left > 0:
 		_screenshot_frames_left -= 1
 		if _screenshot_frames_left == 0 and not _screenshot_path.is_empty():
@@ -184,6 +190,8 @@ func _rebuild_variant() -> void:
 			_build_variant_b_skeleton()
 		"C":
 			_build_variant_c_skeleton()
+		"D":
+			_build_variant_d_skeleton()
 
 	_canvas.bind_model(model)
 	if not model.selected_node_id.is_empty():
@@ -200,14 +208,19 @@ func _on_poi_tapped(node_id: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _confirm_modal_open or not (event is InputEventKey) or not event.pressed or event.echo:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var k := event as InputEventKey
-	if k.keycode == KEY_ESCAPE:
-		_close_jump_confirm_modal()
-		get_viewport().set_input_as_handled()
-	elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
-		_confirm_and_execute_jump()
+	if _confirm_modal_open:
+		if k.keycode == KEY_ESCAPE:
+			_close_jump_confirm_modal()
+			get_viewport().set_input_as_handled()
+		elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
+			_confirm_and_execute_jump()
+			get_viewport().set_input_as_handled()
+		return
+	if k.keycode == KEY_ESCAPE and not model.selected_node_id.is_empty():
+		model.select_node("")
 		get_viewport().set_input_as_handled()
 
 
@@ -783,6 +796,291 @@ func _add_contact_group(parent: Control, heading: String, items: Array, accent: 
 
 
 # ==============================================================================
+# VARIANT D: Hybrid Frontier (Variant B top bar + Fuel Pips + Threat Warning
+#            Panel + Variant A node-anchored floating Popover Info Panel)
+# ==============================================================================
+var _d_top_row: HBoxContainer
+var _d_ship_slot: Control
+var _d_threat_slot: Control
+var _d_actions_slot: Control
+var _d_bottom_left_slot: Control
+var _d_popover_panel: PanelContainer
+
+func _build_variant_d_skeleton() -> void:
+	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_canvas.show_diegetic_halo = false
+	_canvas.popover_tether_active = false
+	_canvas.safe_focus_margin_top = 86.0 if not phone_sim_mode else 104.0
+	_canvas.safe_focus_margin_bottom = 54.0 if not phone_sim_mode else 16.0
+	_canvas.safe_focus_margin_left = 0.0
+	_canvas.safe_focus_margin_right = 0.0
+	_variant_root.add_child(_canvas)
+
+	if phone_sim_mode:
+		# Compact phone: Ship card top-left, Actions top-right, Threat Warning neatly under Ship card
+		_d_ship_slot = Control.new()
+		_d_ship_slot.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_d_ship_slot.offset_left = 10
+		_d_ship_slot.offset_top = 8
+		_d_ship_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_ship_slot)
+
+		_d_threat_slot = Control.new()
+		_d_threat_slot.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_d_threat_slot.offset_left = 10
+		_d_threat_slot.offset_top = 82
+		_d_threat_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_threat_slot)
+
+		_d_actions_slot = HBoxContainer.new()
+		_d_actions_slot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_d_actions_slot.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_d_actions_slot.offset_left = -380
+		_d_actions_slot.offset_right = -10
+		_d_actions_slot.offset_top = 8
+		_d_actions_slot.alignment = BoxContainer.ALIGNMENT_END
+		_d_actions_slot.add_theme_constant_override("separation", 6)
+		_d_actions_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_actions_slot)
+	else:
+		# Wide desktop: unified floating top row (Ship+Fuel left | Threat Warning center | Actions right)
+		_d_top_row = HBoxContainer.new()
+		_d_top_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		_d_top_row.offset_left = 12
+		_d_top_row.offset_right = -12
+		_d_top_row.offset_top = 10
+		_d_top_row.add_theme_constant_override("separation", 12)
+		_d_top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_variant_root.add_child(_d_top_row)
+
+		_d_ship_slot = HBoxContainer.new()
+		_d_ship_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_top_row.add_child(_d_ship_slot)
+
+		var sp1 := Control.new()
+		sp1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sp1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_top_row.add_child(sp1)
+
+		_d_threat_slot = HBoxContainer.new()
+		_d_threat_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_top_row.add_child(_d_threat_slot)
+
+		var sp2 := Control.new()
+		sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_top_row.add_child(sp2)
+
+		_d_actions_slot = HBoxContainer.new()
+		_d_actions_slot.alignment = BoxContainer.ALIGNMENT_END
+		_d_actions_slot.add_theme_constant_override("separation", 6)
+		_d_actions_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_d_top_row.add_child(_d_actions_slot)
+
+	_d_bottom_left_slot = HBoxContainer.new()
+	_d_bottom_left_slot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_d_bottom_left_slot.offset_left = 12
+	_d_bottom_left_slot.offset_right = 500
+	_d_bottom_left_slot.offset_top = -98 if not phone_sim_mode else -46
+	_d_bottom_left_slot.offset_bottom = -52 if not phone_sim_mode else -10
+	_d_bottom_left_slot.add_theme_constant_override("separation", 6)
+	_d_bottom_left_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_variant_root.add_child(_d_bottom_left_slot)
+
+	_d_popover_panel = null
+
+
+func _refresh_variant_d() -> void:
+	_clear_children(_d_ship_slot)
+	_clear_children(_d_threat_slot)
+	_clear_children(_d_actions_slot)
+	_clear_children(_d_bottom_left_slot)
+	if is_instance_valid(_d_popover_panel):
+		_d_popover_panel.queue_free()
+		_d_popover_panel = null
+
+	# 1. Top-Left Ship Diagnostics + FUEL: Horizontal Pips Gauge (Variant B style)
+	var ship := model.get_ship()
+	var ship_card := PanelContainer.new()
+	var s_sb := StyleBoxFlat.new()
+	s_sb.bg_color = Color(0.055, 0.051, 0.070, 0.94)
+	var s_border: Color = _pal()["danger"] if (model.jury_rigged or model.jumps_remaining <= 2) else _pal()["primary"]
+	s_sb.border_color = Color(s_border.r, s_border.g, s_border.b, 0.78)
+	s_sb.set_border_width_all(1)
+	s_sb.set_corner_radius_all(4)
+	s_sb.content_margin_left = 8
+	s_sb.content_margin_right = 12
+	s_sb.content_margin_top = 6
+	s_sb.content_margin_bottom = 6
+	ship_card.add_theme_stylebox_override("panel", s_sb)
+	_d_ship_slot.add_child(ship_card)
+
+	var sh_hb := HBoxContainer.new()
+	sh_hb.add_theme_constant_override("separation", 10)
+	sh_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	ship_card.add_child(sh_hb)
+
+	sh_hb.add_child(_make_ship_art(62 if phone_sim_mode else 78, 40 if phone_sim_mode else 50))
+
+	var sh_vb := VBoxContainer.new()
+	sh_vb.add_theme_constant_override("separation", 3)
+	sh_hb.add_child(sh_vb)
+
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	sh_vb.add_child(name_row)
+	name_row.add_child(_make_label(
+		"%s%s" % [ship["name"], " · Jury-Rigged" if model.jury_rigged else ""],
+		"HeaderSlab",
+		_pal()["danger"] if model.jury_rigged else _pal()["primary"]
+	))
+	if not phone_sim_mode:
+		name_row.add_child(_make_label(
+			"%d/%d WU · %d Intel · %d%% HP" % [model.cargo_used, model.cargo_max, model.intel_banked, model.squad_hp_pct],
+			"MicroChrome",
+			_pal()["text_secondary"]
+		))
+
+	# Horizontal FUEL: pips gauge (filled = available, empty = used capacity)
+	var fuel_gauge := WIDGETS.FuelPipsGauge.new()
+	var preview_spend := int(model.preview_route.get("total_jumps", 0)) if bool(model.preview_route.get("reachable", false)) else 0
+	fuel_gauge.setup(model.jumps_remaining, model.jumps_max, preview_spend, phone_sim_mode)
+	sh_vb.add_child(fuel_gauge)
+
+	if phone_sim_mode:
+		sh_vb.add_child(_make_label(
+			"%d/%d WU · %d Intel · %d%% HP" % [model.cargo_used, model.cargo_max, model.intel_banked, model.squad_hp_pct],
+			"MicroChrome",
+			_pal()["text_secondary"]
+		))
+
+	# 2. Dedicated WARNING Threat Panel (caution icon + thumbnail + name + threat level + circular clock wheel)
+	var threat_panel := PanelContainer.new()
+	var t_sb := StyleBoxFlat.new()
+	t_sb.bg_color = Color(0.085, 0.042, 0.065, 0.95)
+	var t_accent: Color = _pal()["danger"] if model.threat_clock <= 3 else _pal()["secondary"]
+	t_sb.border_color = Color(t_accent.r, t_accent.g, t_accent.b, 0.85)
+	t_sb.set_border_width_all(1)
+	t_sb.set_corner_radius_all(4)
+	t_sb.content_margin_left = 8
+	t_sb.content_margin_right = 10
+	t_sb.content_margin_top = 6
+	t_sb.content_margin_bottom = 6
+	threat_panel.add_theme_stylebox_override("panel", t_sb)
+	_d_threat_slot.add_child(threat_panel)
+
+	var th_hb := HBoxContainer.new()
+	th_hb.add_theme_constant_override("separation", 10)
+	th_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	threat_panel.add_child(th_hb)
+
+	var thumb := WIDGETS.ThreatThumbnail.new()
+	thumb.setup(3, phone_sim_mode)
+	th_hb.add_child(thumb)
+
+	var th_info := VBoxContainer.new()
+	th_info.add_theme_constant_override("separation", 1)
+	th_hb.add_child(th_info)
+
+	th_info.add_child(_make_label("⚠ WARNING", "MicroChrome", t_accent))
+	th_info.add_child(_make_label("Void Raider Raid", "HeaderSlab", _pal()["text_primary"]))
+	th_info.add_child(_make_label("THREAT LEVEL ▪▪▪▫▫", "MicroChrome", _pal()["danger"]))
+
+	var wheel := WIDGETS.ThreatClockWheel.new()
+	wheel.setup(model.threat_clock, 12, "Cycles", phone_sim_mode)
+	th_hb.add_child(wheel)
+
+	# 3. Top-Right Controls (Zoom + contextual REST + EXTRACT / ABORT)
+	_d_actions_slot.add_child(_make_zoom_cluster())
+	if _can_rest_here():
+		var rest_btn := _make_cta("REST · 1 Cycle", false, 48)
+		rest_btn.pressed.connect(func() -> void: model.field_rest())
+		_d_actions_slot.add_child(rest_btn)
+	var is_safe := model.is_node_safe_exit(model.current_node_id)
+	var ext_btn := _make_cta("EXTRACT" if is_safe else "ABORT -50%", is_safe, 48)
+	ext_btn.pressed.connect(func() -> void: model.extract_or_abort())
+	_d_actions_slot.add_child(ext_btn)
+
+	# 4. Bottom-left active capabilities strip
+	_d_bottom_left_slot.add_child(_make_capabilities_strip())
+
+	# 5. Node-Anchored Floating Popover Info Panel (ONLY when a node is selected!)
+	if model.selected_node_id.is_empty():
+		_canvas.popover_tether_active = false
+		return
+
+	var n: Dictionary = model.nodes[model.selected_node_id]
+	var pop := SIC.StarlightInkPanel.new()
+	pop.opaque_override = true
+	pop.name = "SelectedNodePopover"
+	pop.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pop.custom_minimum_size = Vector2(246 if phone_sim_mode else 284, 0)
+	_variant_root.add_child(pop)
+	_d_popover_panel = pop
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	vb.add_theme_constant_override("separation", 8)
+	pop.add_child(vb)
+
+	# Popover Top Bar: POI Title + Close Button
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	vb.add_child(head)
+	var title := _make_wrapped_label(String(n["name"]), "HeaderSlab", _pal()["text_primary"])
+	head.add_child(title)
+	var close_b := _make_small_btn("✕")
+	close_b.pressed.connect(func() -> void: model.select_node(""))
+	head.add_child(close_b)
+
+	var danger_pips := ""
+	for _i in range(int(n["danger"])):
+		danger_pips += "▪"
+	var meta_txt := "%s · %.1f SU%s" % [
+		String(n["category"]).to_upper(),
+		model.distance_su(model.current_node_id, model.selected_node_id),
+		(" · " + danger_pips) if not danger_pips.is_empty() else "",
+	]
+	vb.add_child(_make_label(meta_txt, "MonoTelemetry", _pal()["secondary"]))
+
+	_append_compact_route_box(vb, n)
+	call_deferred("_position_variant_d_popover")
+
+
+func _position_variant_d_popover() -> void:
+	if _canvas == null or not is_instance_valid(_d_popover_panel) or model.selected_node_id.is_empty():
+		if _canvas != null:
+			_canvas.popover_tether_active = false
+		return
+
+	var n: Dictionary = model.nodes[model.selected_node_id]
+	var sp := _canvas.world_to_screen(n["pos"])
+	var min_sz := _d_popover_panel.get_combined_minimum_size()
+	var pop_sz := Vector2(maxf(min_sz.x, 246.0 if phone_sim_mode else 284.0), min_sz.y)
+
+	var stage_sz := _stage.size
+	var gap := 38.0
+	var place_left := (sp.x + gap + pop_sz.x > stage_sz.x - 14.0)
+	var px := (sp.x - gap - pop_sz.x) if place_left else (sp.x + gap)
+	px = clampf(px, 12.0, maxf(12.0, stage_sz.x - pop_sz.x - 12.0))
+
+	var top_floor := (68.0 if px > 275.0 else 152.0) if phone_sim_mode else 92.0
+	var bottom_ceil := stage_sz.y - (10.0 if phone_sim_mode else 58.0)
+
+	var py := sp.y - pop_sz.y * 0.5
+	py = clampf(py, top_floor, maxf(top_floor, bottom_ceil - pop_sz.y))
+
+	_d_popover_panel.position = Vector2(px, py)
+	_d_popover_panel.size = pop_sz
+
+	# Update canvas tether endpoint pointing cleanly to the facing edge of the popover
+	var edge_x := (px + pop_sz.x) if place_left else px
+	var edge_y := clampf(sp.y, py + 24.0, py + pop_sz.y - 24.0)
+	_canvas.popover_tether_target = Vector2(edge_x, edge_y)
+	_canvas.popover_tether_active = true
+
+
+# ==============================================================================
 # COMPACT ROUTE TELEMETRY + HELPER BUILDERS (ZERO VERBOSE PROSE)
 # ==============================================================================
 func _rebuild_variant_chrome_only() -> void:
@@ -795,6 +1093,8 @@ func _rebuild_variant_chrome_only() -> void:
 			_refresh_variant_b()
 		"C":
 			_refresh_variant_c()
+		"D":
+			_refresh_variant_d()
 
 
 func _append_compact_route_box(vb: VBoxContainer, n: Dictionary) -> void:
