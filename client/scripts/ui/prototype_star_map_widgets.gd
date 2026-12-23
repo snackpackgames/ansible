@@ -45,7 +45,7 @@ class FuelPipsGauge:
 	func _update_min_size() -> void:
 		var pip_w := 8.5 if compact else 11.0
 		var gap := 2.5 if compact else 4.0
-		var label_w := 40.0 if compact else 48.0
+		var label_w := 46.0 if compact else 56.0
 		custom_minimum_size = Vector2(label_w + capacity * (pip_w + gap) + 4.0, 18.0 if compact else 20.0)
 
 	func _draw() -> void:
@@ -55,13 +55,13 @@ class FuelPipsGauge:
 			font = ThemeDB.fallback_font
 
 		var fsize := 10 if compact else 12
-		var label_w := 40.0 if compact else 48.0
+		var label_w := 46.0 if compact else 56.0
 		var col_fill: Color = pal["danger"] if available <= 2 else pal["primary"]
 		var col_warn: Color = pal["secondary"]
 		var col_empty_rim := Color(0.55, 0.53, 0.58, 0.55)
 		var col_empty_bg := Color(0.09, 0.09, 0.12, 0.80)
 
-		draw_string(font, Vector2(0.0, size.y * 0.5 + 4.0), "FUEL:", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, pal["text_secondary"])
+		draw_string(font, Vector2(0.0, size.y * 0.5 + 4.0), "JUMPS:", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, pal["text_secondary"])
 
 		var pip_w := 8.5 if compact else 11.0
 		var pip_h := 10.0 if compact else 12.0
