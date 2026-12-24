@@ -11,7 +11,20 @@ sandbox:
   bootstrap: |
     Prepare the persistent Ansible development sandbox at /workspace/repo in a single concise script:
     1. Ensure Rust (with rustfmt, clippy, and target wasm32-unknown-unknown) and Go 1.24+ are installed and on PATH. Install Rust with rustup into the exported CARGO_HOME=/opt/cargo and RUSTUP_HOME=/opt/rustup, then run `ln -sf /opt/cargo/bin/* /usr/local/bin/`. Never install under /root: it is emptied between interactions.
-    2. Install Godot 4.7.2 (headless GUT tests) by running exactly this:
+    2. Rust needs a C compiler to link, and the sandbox image has none. Install Zig's by running exactly this:
+       ```bash
+       set -e
+       if ! command -v cc >/dev/null; then
+         echo "ziglang==0.17.1 --hash=sha256:ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54" > /tmp/zig.txt
+         python3 -m pip install --no-deps --require-hashes --target /opt/zig -r /tmp/zig.txt
+         chmod +x /opt/zig/ziglang/zig
+         printf '#!/bin/sh\nexec /opt/zig/ziglang/zig cc "$@"\n' > /usr/local/bin/cc
+         chmod +x /usr/local/bin/cc
+         ln -sf /usr/local/bin/cc /usr/local/bin/gcc
+       fi
+       cc --version
+       ```
+    3. Install Godot 4.7.2 (headless GUT tests) by running exactly this:
        ```bash
        set -e
        curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
@@ -23,9 +36,9 @@ sandbox:
        rm /tmp/godot.zip
        godot --headless --version
        ```
-    3. In /workspace/repo, run `git fetch origin && git checkout master && git reset --hard origin/master && git clean -fd`.
-    4. Pre-warm build caches cleanly (`cargo test --manifest-path sim-core/Cargo.toml -q`, `bash scripts/build_wasm.sh`, `cd server && go test ./...`, `godot --headless --path client --import`), piping verbose output through `tail -n 30`.
-    5. Leave `/workspace/repo` clean (`git status --short` empty; keep gitignored `sim-core/target/` and `server/assets/sim_core.wasm` warm) and reply with a short version summary covering cargo, go, and godot. If any install failed, say so.
+    4. In /workspace/repo, run `git fetch origin && git checkout master && git reset --hard origin/master && git clean -fd`.
+    5. Pre-warm build caches cleanly (`cargo test --manifest-path sim-core/Cargo.toml -q`, `bash scripts/build_wasm.sh`, `cd server && go test ./...`, `godot --headless --path client --import`), piping verbose output through `tail -n 30`.
+    6. Leave `/workspace/repo` clean (`git status --short` empty; keep gitignored `sim-core/target/` and `server/assets/sim_core.wasm` warm) and reply with a short version summary covering cargo, cc, go, and godot. If any install failed, say so.
   sources:
     - type: repository
       source: https://github.com/snackpackgames/ansible
