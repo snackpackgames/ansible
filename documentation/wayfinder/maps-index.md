@@ -68,8 +68,8 @@ All major feature areas of Ansible are charted as Wayfinder Maps on GitHub Issue
 
 | Ticket | Type | Frontier / Dependencies |
 | :--- | :--- | :--- |
-| [[Grilling] Shared Drifter Squad contract: publishing, borrowing, and expedition usage](https://github.com/snackpackgames/ansible/issues/27) (`#27`) | `wayfinder:grilling` | **Frontier (unblocked)** |
-| [[Grilling] Cooperation resource rewards, daily cap reset rules, and anti-abuse constraints](https://github.com/snackpackgames/ansible/issues/28) (`#28`) | `wayfinder:grilling` | Blocked by [#27](https://github.com/snackpackgames/ansible/issues/27) |
+| [[Grilling] Shared Drifter Squad contract: publishing, borrowing, and expedition usage](https://github.com/snackpackgames/ansible/issues/27) (`#27`) | `wayfinder:grilling` | **Resolved** ([#27](https://github.com/snackpackgames/ansible/issues/27)) |
+| [[Grilling] Cooperation resource rewards, daily cap reset rules, and anti-abuse constraints](https://github.com/snackpackgames/ansible/issues/28) (`#28`) | `wayfinder:grilling` | **Frontier (unblocked)** |
 | [[Research] Nakama Storage, Friends/Groups, and RPC design for async squad discovery and daily caps](https://github.com/snackpackgames/ansible/issues/29) (`#29`) | `wayfinder:research` | Blocked by [#28](https://github.com/snackpackgames/ansible/issues/28) |
 
 ## [Map: Neon Spaghetti Western UI & Visual/Audio Design System](https://github.com/snackpackgames/ansible/issues/30) (`#30`) — **Handed Off** ([Plan 0002](../plans/0002-neon-spaghetti-western-ui-visual-audio-design-system.md))
