@@ -74,10 +74,25 @@ godot --path client --resolution 932x430 res://prototypes/storefront/StorefrontP
 - **"Fits your Origins"** only means something once #15 socket fit exists. For now it's static.
 - Minors on Steam / Web need their own wording for the parental gate. The prototype has a line for each platform, which needs legal review.
 
+## Spike: iOS StoreKit 2 plugin (0112 §3.1)
+
+Read from source, not run on a device (no Xcode or iOS hardware here). Checked against the three criteria in [0112 §3.1](../resolutions/0112-nakama-cross-platform-iap-entitlements-wallet.md).
+
+| Criterion | `hyochan/godot-iap` 1.2.9 (`4c3a15d`, 2026-04-26, MIT) | `migueldeicaza/GodotApplePlugins` (`a66f619`, 2026-10-21, MIT) |
+| :--- | :--- | :--- |
+| 1. Exposes `Transaction.jwsRepresentation` | **Partly.** No JWS on the purchase itself. A separate `get_transaction_jws_ios(sku)` looks up the latest transaction for a SKU (`addons/godot-iap/godot_iap.gd:788`, `ios-gdextension/Sources/GodotIap/GodotIap.swift:992`). The docs pass `purchaseToken` as the JWS. | **Yes.** `StoreTransaction.jws_representation`, set from `verificationResult.jwsRepresentation` on purchase, `Transaction.updates` and entitlements (`Sources/GodotStoreKit/StoreTransaction.swift:26`, `StoreKitManager.swift:151,155,207`). |
+| 2. Accepts `appAccountToken: UUID` at purchase | **No.** `RequestPurchaseIosProps.app_account_token` exists in GDScript, but on iOS `_request_purchase_raw` sends only the SKU (`godot_iap.gd:312-317`), and the native `requestPurchase(sku:)` builds `RequestPurchaseIosProps(sku: sku)` (`GodotIap.swift:203-219`). The token is dropped. | **Yes.** `StoreProductPurchaseOption.app_account_token(uuid)` → `Product.PurchaseOption.appAccountToken` (`StoreProduct.swift:46-50`), passed to `StoreKitManager.purchase_with_options(product, options)` (`StoreKitManager.swift:188`). |
+| 3. `finish()` + `Transaction.updates` / unfinished stream | Yes: `finish_transaction`, `purchase_updated` signal, `get_available_purchases`. | Yes: `StoreTransaction.finish()` (`StoreTransaction.swift:46`), `transaction_updated` from `Transaction.updates`, `fetch_unfinished_transactions()` over `Transaction.unfinished` (`StoreKitManager.swift:88,272-275`). |
+
+**Pick: `GodotApplePlugins` (StoreKit module only) on iOS.** It passes all three. godot-iap fails criterion 2, so Nakama's App Store Server Notification handler could not map a refund to the user through `appAccountToken`. That handler is the whole point of 0112 §1.2. Keep the official `godot-google-play-billing` on Android, as 0112 already says. Costs of the pick:
+
+- **iOS 17 minimum** (`Package.swift`: `.iOS(.v17)`). Set the iOS export preset's minimum to 17.0.
+- Ship only the `GodotStoreKit` library. The plugin is split per framework, so leave out ARKit, CoreMotion and the rest; Apple asks about their usage at review.
+- Still unverified: a sandbox purchase on a device, checking that the JWS from `jws_representation` passes `PurchaseValidateApple` and that `appAccountToken` round-trips. Do this in the first iOS slice of the IAP plan.
+
 ## Not covered here
 
 - **WebGL2 performance on low-end Android.** No device or export templates in this environment. Captures ran on Mesa llvmpipe (software GL), so their frame times are not meaningful. Still to do on hardware.
-- **iOS StoreKit 2 plugin spike (`godot-iap` vs `GodotApplePlugins`, 0112 §3.1).** This session could not reach those repositories, so it remains open.
 - `--pseudo-loc` and real localisation; gamepad and keyboard focus traversal beyond the universal focus frame.
 
 ## Evidence
