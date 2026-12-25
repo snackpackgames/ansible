@@ -12,7 +12,7 @@ extends Node3D
 var _net: NakamaClientAdapter
 var _cam_rig: BattleCameraRig
 var _clock: BattlePlaybackClock
-var _hud: NeonWesternHUD
+var _hud: StarlightInkCombatHUD
 var _playtest: AutoPlaytestDriver
 var _terrace_arena: Node3D
 
@@ -58,8 +58,8 @@ func _ready() -> void:
 	add_child(_cam_rig)
 	_cam_rig.bind_playback_clock(_clock)
 
-	_hud = NeonWesternHUD.new()
-	_hud.name = "NeonWesternHUD"
+	_hud = StarlightInkCombatHUD.new()
+	_hud.name = "StarlightInkCombatHUD"
 	add_child(_hud)
 
 	_playtest = AutoPlaytestDriver.new()
@@ -80,6 +80,7 @@ func _ready() -> void:
 	_hud.recolor_squad_pressed.connect(_cycle_squad_palette)
 	_hud.restart_battle_pressed.connect(_start_new_battle)
 	_hud.retry_connection_pressed.connect(_on_retry_connection_pressed)
+	_hud.step_changed.connect(_on_hud_step_changed)
 
 	if not auto_start_battle:
 		return
@@ -131,31 +132,80 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var skills: Array = active["skills"]
 
+	var step := _hud.get_step()
+	if step == StarlightInkCombatHUD.Step.MOVE_SELECT:
+		match k.keycode:
+			KEY_1:
+				if skills.size() > 0:
+					_on_skill_selected(String(skills[0]["id"]))
+			KEY_2:
+				if skills.size() > 1:
+					_on_skill_selected(String(skills[1]["id"]))
+			KEY_3:
+				if skills.size() > 2:
+					_on_skill_selected(String(skills[2]["id"]))
+			KEY_4:
+				if skills.size() > 3:
+					_on_skill_selected(String(skills[3]["id"]))
+			KEY_UP, KEY_W:
+				_cycle_skill(-1)
+			KEY_DOWN, KEY_S:
+				_cycle_skill(1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				_hud.set_step(StarlightInkCombatHUD.Step.TARGET_AIM)
+	else:
+		match k.keycode:
+			KEY_LEFT, KEY_A:
+				_cycle_target(-1)
+			KEY_RIGHT, KEY_D:
+				_cycle_target(1)
+			KEY_ESCAPE, KEY_BACKSPACE:
+				_hud.set_step(StarlightInkCombatHUD.Step.MOVE_SELECT)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				_on_confirm_action()
+
 	match k.keycode:
-		KEY_1:
-			if skills.size() > 0:
-				_on_skill_selected(String(skills[0]["id"]))
-		KEY_2:
-			if skills.size() > 1:
-				_on_skill_selected(String(skills[1]["id"]))
-		KEY_3:
-			if skills.size() > 2:
-				_on_skill_selected(String(skills[2]["id"]))
-		KEY_4:
-			if skills.size() > 3:
-				_on_skill_selected(String(skills[3]["id"]))
-		KEY_LEFT, KEY_A:
-			_cycle_target(-1)
-		KEY_RIGHT, KEY_D:
-			_cycle_target(1)
 		KEY_Q:
 			_cam_rig.nudge_targeting_camera(-12.0, 0.0)
 		KEY_E:
 			_cam_rig.nudge_targeting_camera(12.0, 0.0)
 		KEY_C:
 			_cam_rig.set_high_angle_mode(not _cam_rig.high_angle_mode)
-		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			_on_confirm_action()
+
+
+func _cycle_skill(direction: int) -> void:
+	var engine := _net.get_engine()
+	var active := engine.get_combatant(engine.get_active_combatant_id())
+	if active.is_empty():
+		return
+	var skills: Array = active.get("skills", [])
+	if skills.is_empty():
+		return
+	var idx := 0
+	for i in range(skills.size()):
+		if String(skills[i]["id"]) == _selected_skill_id:
+			idx = i
+			break
+	idx = posmod(idx + direction, skills.size())
+	_on_skill_selected(String(skills[idx]["id"]))
+
+
+func _on_hud_step_changed(step: int) -> void:
+	var engine := _net.get_engine()
+	var active_id := engine.get_active_combatant_id()
+	if not _actors.has(active_id):
+		return
+	if step == StarlightInkCombatHUD.Step.MOVE_SELECT:
+		var actor_node: DrifterActor3D = _actors[active_id]
+		_cam_rig.set_mode_command_over_shoulder(actor_node.home_position, Vector3(4.5, 1.3, 0.0))
+	elif step == StarlightInkCombatHUD.Step.TARGET_AIM:
+		if _actors.has(_selected_target_id):
+			var is_back_row := String(_combatant_rows.get(_selected_target_id, "front")) == "back"
+			_cam_rig.set_mode_target_lock(
+				(_actors[active_id] as DrifterActor3D).home_position,
+				(_actors[_selected_target_id] as DrifterActor3D).home_position,
+				is_back_row
+			)
 
 
 func get_playback_clock() -> BattlePlaybackClock:
@@ -459,6 +509,8 @@ func _find_skill(actor: Dictionary, skill_id: String) -> Dictionary:
 func _on_confirm_action() -> void:
 	if not _input_unlocked or _busy:
 		return
+	if _hud != null:
+		_hud.set_step(StarlightInkCombatHUD.Step.MOVE_SELECT)
 	if _cam_rig != null:
 		_cam_rig.reset_targeting_nudge()
 	var engine := _net.get_engine()
