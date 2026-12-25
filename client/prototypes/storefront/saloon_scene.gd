@@ -29,7 +29,15 @@ const LOCALS := [
 # Tables sit off the camera's lines to the candidates, behind them as set dressing.
 const TABLES := [Vector3(2.0, 0, 0.2), Vector3(-4.2, 0, -0.2), Vector3(5.0, 0, -1.6)]
 
+## Prototype models version: every Drifter in the room uses one of the models in progress,
+## each with its own palette: Model Y33-H4W ("Yeehaw", #120: rigged, idle/victory clips)
+## for that Origin, the Signal Mystic (#76/#77: animated CRT face) for the rest. Off: the
+## battle stand-in rigs, except Signal Mystic and Model Y33-H4W candidates, who always get
+## their new model.
+static var new_models: bool = false
+
 var _vp: SubViewport
+var _locals: Array = []
 var _world: Node3D
 var _cam: Camera3D
 var _cands: Array = []  # DrifterActor3D per board slot
@@ -75,17 +83,26 @@ func set_board(board: Array) -> void:
 	_cands.clear()
 	for i in range(board.size()):
 		var c: Dictionary = board[i]
-		var rig: Array = ORIGIN_RIG[c["origin"]]
 		var spot: Array = SPOTS[i % SPOTS.size()]
-		_cands.append(_spawn(rig[0], DrifterRoster.get_palette_for(rig[1], int(c["look"])), spot[0], spot[1]))
+		if c["origin"] == "Model Y33-H4W":
+			_cands.append(_spawn_proto("yeehaw", int(c["look"]) + i, spot[0], spot[1], &""))
+		elif new_models or c["origin"] == "Signal Mystic":
+			_cands.append(_spawn_proto("mystic", int(c["look"]) + i, spot[0], spot[1], &"neutral"))
+		else:
+			var rig: Array = ORIGIN_RIG[c["origin"]]
+			_cands.append(_spawn(rig[0], DrifterRoster.get_palette_for(rig[1], int(c["look"])), spot[0], spot[1]))
 	_focus_idx = -1
 
 
 func focus(idx: int, animate: bool) -> void:
 	for i in range(_cands.size()):
-		var a: DrifterActor3D = _cands[i]
-		if is_instance_valid(a) and a.is_inside_tree() and a._turn_ring != null:
-			a.set_active_turn(i == idx)
+		var a: Node3D = _cands[i]
+		if not is_instance_valid(a) or not a.is_inside_tree():
+			continue
+		if a is ProtoActor:
+			(a as ProtoActor).set_focused(i == idx)
+		elif (a as DrifterActor3D)._turn_ring != null:
+			(a as DrifterActor3D).set_active_turn(i == idx)
 	var spot: Array = SPOTS[idx % SPOTS.size()]
 	var p: Vector3 = spot[0]
 	var f: Vector3 = (spot[1] as Vector3).normalized()
@@ -268,5 +285,159 @@ func _build_room() -> void:
 	_box(Vector3(0.12, 1.1, 0.7), Vector3(7.35, 1.3, 2.25), plank)
 	_box(Vector3(0.12, 1.1, 0.7), Vector3(7.35, 1.3, 2.95), plank)
 
-	for l in LOCALS:
-		_spawn(l[0], DrifterRoster.get_palette_for(l[1], l[2]), l[3], l[4])
+	_spawn_locals()
+
+
+## Switch between stand-in rigs and the prototype models (rebuilds every Drifter).
+func set_new_models(on: bool) -> void:
+	if on == new_models and not _locals.is_empty():
+		return
+	new_models = on
+	_spawn_locals()
+	var b := _board_ref
+	_board_ref = []
+	set_board(b)
+
+
+func _spawn_locals() -> void:
+	for a in _locals:
+		if is_instance_valid(a):
+			a.queue_free()
+	_locals.clear()
+	# Bartender and one regular are Yeehaws; the other two regulars are Mystics.
+	var kinds := ["yeehaw", "mystic", "yeehaw", "mystic"]
+	var faces := [&"", &"cat", &"", &"smile"]
+	for i in range(LOCALS.size()):
+		var l: Array = LOCALS[i]
+		if new_models:
+			_locals.append(_spawn_proto(kinds[i], 3 + i, l[3] + (Vector3(0, -0.1, 0) if l[5] else Vector3.ZERO), l[4], faces[i]))
+		else:
+			_locals.append(_spawn(l[0], DrifterRoster.get_palette_for(l[1], l[2]), l[3], l[4]))
+
+
+func _spawn_proto(kind: String, look: int, pos: Vector3, facing: Vector3, face: StringName) -> ProtoActor:
+	var a := ProtoActor.new(kind, look, face)
+	_world.add_child(a)
+	a.position = pos
+	a.home = pos
+	# The GLB faces +Z (A-pose arms along X, pack on its back at -Z).
+	a.rotation.y = atan2(facing.x, facing.z)
+	return a
+
+
+# ============================================================================
+# Prototype models in the saloon: Signal Mystic (palette + CRT face, no rig yet) and
+# Model Y33-H4W "Yeehaw" (palette + skinned clips). Both GLBs face +Z.
+# ============================================================================
+class ProtoActor extends Node3D:
+	const MYSTIC := "res://assets/characters/signal_mystic/"
+	const YEEHAW := "res://assets/characters/model_y33_h4w/"
+	static var _cache := {}  # kind -> {scene, regions, palettes, faces}
+
+	var home := Vector3.ZERO
+	var kind := ""
+	var _t := 0.0
+	var _crt: CrtFace
+	var _anim: AnimationPlayer
+	var _ring: MeshInstance3D
+	var _key: OmniLight3D
+	var _idle_face: StringName
+
+	static func _assets(k: String) -> Dictionary:
+		if _cache.has(k):
+			return _cache[k]
+		var d := {}
+		if k == "mystic":
+			var base: CharacterPalette = load(MYSTIC + "signal_mystic_palette.tres")
+			d = {
+				"scene": load(MYSTIC + "signal_mystic.glb"),
+				"regions": load(MYSTIC + "T_SignalMystic_Regions.png"),
+				"faces": CrtFace.load_faces(MYSTIC, "T_SignalMystic_FaceMask_"),
+				"palettes": [
+					base,
+					load(MYSTIC + "palettes/dust_storm.tres"),
+					load(MYSTIC + "palettes/night_rider.tres"),
+					base.variant({"coat": Color("6b2f3a"), "trim_outer": Color("ffb347"), "screen": Color("ffcf6b")}),
+					base.variant({"coat": Color("2f4d5c"), "trim_outer": Color("e8e2cf"), "bandana": Color("9c2f2f")}),
+					base.variant({"coat": Color("4a5a2e"), "trim_outer": Color("d9a441"), "screen": Color("7cf5a8")}),
+					base.variant({"coat": Color("1e1b24"), "trim_outer": Color("ff5fa2"), "screen": Color("ff7ac8")}),
+				],
+			}
+		else:
+			var base: CharacterPalette = load(YEEHAW + "model_y33_h4w_palette.tres")
+			d = {
+				"scene": load(YEEHAW + "model_y33_h4w.glb"),
+				"regions": load(YEEHAW + "T_ModelY33H4W_Regions.png"),
+				"faces": {},
+				"palettes": [
+					base,
+					base.variant({"armor": Color("2c6e8f"), "helmet": Color("2c6e8f"), "pack": Color("2c6e8f"), "boots": Color("2c6e8f"), "horns": Color("e8e2cf"), "optics": Color("ffcf6b")}),
+					# Recolours toward warm hues lose their red on this model (red → dark green,
+					# cream → mint), so the crowd sticks to hues that survive. Finding for #120.
+					base.variant({"armor": Color("b8bcc2"), "helmet": Color("b8bcc2"), "pack": Color("5c6670"), "boots": Color("3a4048"), "horns": Color("d9a441"), "optics": Color("7cf5a8")}),
+					base.variant({"armor": Color("d9c9a3"), "helmet": Color("d9c9a3"), "pack": Color("6b5a3a"), "boots": Color("6b5a3a"), "horns": Color("6b5a3a"), "optics": Color("ff5fa2")}),
+				],
+			}
+		_cache[k] = d
+		return d
+
+	func _init(k: String, look: int, idle_face: StringName) -> void:
+		kind = k
+		_idle_face = idle_face
+		_t = float(look) * 0.9
+		var d := _assets(k)
+		var model: Node3D = (d["scene"] as PackedScene).instantiate()
+		model.scale = Vector3.ONE * 0.9  # ~1.9 m tall, like the stand-ins
+		add_child(model)
+		var pal: CharacterPalette = d["palettes"][posmod(look, d["palettes"].size())]
+		pal.apply(model, d["regions"])
+		if not (d["faces"] as Dictionary).is_empty():
+			_crt = CrtFace.install(model, d["faces"], pal)
+			if _crt:
+				_crt.set_face(idle_face)
+		_anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if _anim:
+			_anim.animation_finished.connect(func(_n): _anim.play("idle", 0.25))
+			_anim.play("idle")
+			_anim.seek(fmod(_t, maxf(_anim.current_animation_length, 0.01)), true)  # out of step
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.62
+		torus.outer_radius = 0.74
+		torus.rings = 16
+		torus.ring_segments = 8
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.albedo_color = Color(0.22, 0.96, 1.0)
+		_ring = MeshInstance3D.new()
+		_ring.mesh = torus
+		_ring.material_override = rm
+		_ring.position.y = 0.04
+		_ring.visible = false
+		add_child(_ring)
+		# Soft key light from the camera side while on show, so the model reads against the room.
+		_key = OmniLight3D.new()
+		_key.light_color = Color(1.0, 0.9, 0.78)
+		_key.light_energy = 1.4
+		_key.omni_range = 4.5
+		_key.position = Vector3(0.6, 2.4, 1.8)
+		_key.visible = false
+		add_child(_key)
+
+	## On show: ring on, plus a reaction (Mystic grins; Yeehaw plays its victory clip).
+	func set_focused(on: bool) -> void:
+		var was := _ring.visible
+		_ring.visible = on
+		_key.visible = on
+		if _crt:
+			_crt.change_to(&"grin" if on else _idle_face)
+		if _anim and on and not was and not InkKit.reduced_motion and _anim.has_animation("victory"):
+			_anim.play("victory", 0.2)
+
+	func _process(delta: float) -> void:
+		_t += delta
+		# The Mystic has no rig in the repo yet (#100's skinned export): breathe and sway.
+		if _anim == null and not InkKit.reduced_motion:
+			position = home + Vector3(0, sin(_t * 2.2) * 0.02, 0)
+			rotation.z = sin(_t * 1.3) * 0.025
+		if _ring.visible:
+			_ring.rotation.y += delta * 1.8

@@ -55,6 +55,8 @@ func _ready() -> void:
 	_backdrop = Backdrop.new()
 	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_backdrop)
+	if OS.get_cmdline_user_args().has("--new-models"):
+		SaloonScene.new_models = true
 	_saloon3d = SaloonScene.new()
 	_saloon3d.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_saloon3d.gui_input.connect(_on_carousel_input)
@@ -116,6 +118,8 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			render(false)
 		KEY_T:
 			cycle_text_scale()
+		KEY_C:
+			toggle_new_models()
 		KEY_ESCAPE:
 			close_modal()
 		KEY_LEFT, KEY_RIGHT:
@@ -126,6 +130,12 @@ func _unhandled_key_input(e: InputEvent) -> void:
 # ============================================================================
 # Settings / prototype toggles
 # ============================================================================
+func toggle_new_models() -> void:
+	_saloon3d.set_new_models(not SaloonScene.new_models)
+	_saloon3d.focus(posmod(carousel_idx, be.board.size()), false)
+	render(false)
+
+
 func cycle_platform() -> void:
 	be.platform = MockStoreBackend.PLATFORMS[(MockStoreBackend.PLATFORMS.find(be.platform) + 1) % 4]
 	render(false)
@@ -1385,7 +1395,7 @@ func _render_proto() -> void:
 		c.queue_free()
 	var vp := get_viewport_rect().size
 	var tag := Label.new()
-	tag.text = "PROTOTYPE #115 · F2 controls · %s · %s · %dx%d %s" % [be.platform, be.age_band, vp.x, vp.y, "Compact" if compact else "Wide"]
+	tag.text = "PROTOTYPE #115 · F2 controls · %s · %s · %dx%d %s%s" % [be.platform, be.age_band, vp.x, vp.y, "Compact" if compact else "Wide", " · prototype models" if SaloonScene.new_models else ""]
 	tag.add_theme_font_size_override("font_size", 10)
 	tag.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6, 0.6))
 	_proto.add_child(tag)
@@ -1426,6 +1436,7 @@ func _render_proto() -> void:
 			InkKit.high_contrast = not InkKit.high_contrast
 			render(false)],
 		["Text scale: %d%%  [T]" % int(round(InkKit.text_scale * 100)), cycle_text_scale],
+		["Characters: %s  [C]" % ("prototype models" if SaloonScene.new_models else "stand-ins"), toggle_new_models],
 		["+ Beacon (earn)", func() -> void:
 			be.beacons += 1
 			render(false)],
