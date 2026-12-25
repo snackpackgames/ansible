@@ -3,7 +3,7 @@
 - **Parent Map:** #107 (Monetization, Live-Ops & Cross-Platform Commerce Strategy)
 - **Ticket:** #115 (`wayfinder:prototype`)
 - **Style source:** #31, C2 Starlight Ink Scrim (`prototype/neon-western-ui-kit` @ `56b3025`)
-- **Status:** Throwaway prototype built and captured in Godot 4.7.2 (GL Compatibility). Not production code.
+- **Status:** Resolved 2026-12-25. Throwaway prototype built and captured in Godot 4.7.2 (GL Compatibility). Not production code. Rulings below.
 
 ## How to run
 
@@ -73,6 +73,14 @@ godot --path client --resolution 932x430 res://prototypes/storefront/StorefrontP
 - **Free-arrival cadence needs a number.** The header's "New arrivals in 3h 12m" is a mock clock. #12 fixes 6 free arrivals per 24h but not how they reach the board (a full board of 3 every 12h, or one drifter at a time). The sheet design works either way, but the header copy depends on it.
 - **"Fits your Origins"** only means something once #15 socket fit exists. For now it's static.
 - Minors on Steam / Web need their own wording for the parental gate. The prototype has a line for each platform, which needs legal review.
+
+## Maintainer rulings (2026-12-25, closing #115)
+
+1. **Accent rule widened.** Besides focus, selection and the primary CTA, the C2 accent may mark **earned progress and the top grade** (the 3★ tag, the carousel position dot, the "Next one: guaranteed 3★" pity line), always paired with text. Never on prices, `SALE` or other commerce tags. #86's component kit adopts this.
+2. **Free-arrival cadence: a full board of 3 every 12h**, on the shared UTC clock. This matches 0012's "2 full refreshes/day" for the base cap of 6/24h. The Saloon header counts down to the next board ("New arrivals in 3h 12m"). Not decided here: how Outpost upgrades past 6/24h change the cadence.
+3. **Device checks move to the handoff plan.** WebGL2 performance on a low-end Android device, and an iOS StoreKit sandbox purchase (JWS passes `PurchaseValidateApple`, `appAccountToken` round-trips), become acceptance steps in the plan's first client and iOS slices. They don't block #115.
+4. **Parental-gate copy is a placeholder.** The per-platform minor wording (Steam, Web, app stores) needs legal review before launch. The plan flags it, and no new ticket is filed.
+5. **The rest of the findings carry forward as proposed:** sticky action footers that never scroll; a lit scene behind every non-battle scrim; modals recede the screen instead of dimming it; money buttons lock on raw `pressed`; one modal at a time; top toasts; no explainer copy that restates the layout; `ResponsiveLayout` picks its tier from physical size/DPI (#84); GodotApplePlugins on iOS (spike below).
 
 ## Spike: iOS StoreKit 2 plugin (0112 §3.1)
 
