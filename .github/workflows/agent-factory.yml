@@ -81,7 +81,7 @@ jobs:
     if: github.event_name == 'schedule' && github.event.schedule == '17 10 * * *'
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Pre-flight queue check ($0 skip when idle)
@@ -103,7 +103,7 @@ jobs:
   manual:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: snackpackgames/agent-factory@main

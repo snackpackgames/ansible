@@ -44,6 +44,7 @@ docker compose up --build
 ## Wayfinder & Issue Pipeline
 
 - All major feature areas are charted as Wayfinder Maps in GitHub Issues (`snackpackgames/ansible`) with destination type `afk-implementation`. See [documentation/wayfinder/maps-index.md](documentation/wayfinder/maps-index.md).
+- Start a map with `/wayfinder-chart <idea>`, work its tickets with `/wayfinder <map>`, and turn a finished map into a plan and issues with `/wayfinder-handoff <map>`. [docs/agents/afk-pipeline.md](docs/agents/afk-pipeline.md) defines the destination types, handoff gates and issue template.
 - To apply `wayfinder:*` labels, native GitHub sub-issue links, and native `blocked_by` edges from a local shell with full `gh` auth, run:
   ```bash
   bash scripts/wire_wayfinder_github.sh
@@ -51,8 +52,8 @@ docker compose up --build
 
 ## Playtesting with `godot-mcp-runtime`
 
-1. Ensure `godot` (4.5+) and Node.js 20+ are on `PATH`.
-2. `.mcp.json` registers `godot-runtime` (`npx -y godot-mcp-runtime`).
+1. Ensure `godot` (4.7+) and Node.js 20+ are on `PATH`.
+2. `.mcp.json` registers `godot-runtime` (`npx -y godot-mcp-runtime@4.0.1`) and `blender` (`uvx blender-mcp@2.0.0`). Both are pinned, since an MCP server runs with your permissions; bump the version deliberately.
 3. Use `run_project` on `client/`, inspect visible Neon Western HUD Controls via UI discovery, click skills/targets or trigger live GDScript, and capture screenshots or run `scripts/record_playtest.sh` to produce reviewable MP4/GIF footage.
 4. Keep `.mcp/` ignored in git (auto-cleaned by `godot-mcp-runtime`).
 

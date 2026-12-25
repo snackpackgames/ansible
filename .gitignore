@@ -30,3 +30,11 @@ Thumbs.db
 
 # Blender automatic backups
 *.blend1
+
+# Python bytecode (Blender build/anim scripts)
+__pycache__/
+*.pyc
+
+# Claude Code
+.claude/settings.local.json
+.claude/worktrees/

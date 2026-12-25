@@ -14,6 +14,9 @@ config/icon="res://icon.svg"
 [autoload]
 
 Nakama="*res://addons/com.heroiclabs.nakama/Nakama.gd"
+AccessibilitySettings="*res://scripts/ui/accessibility_settings.gd"
+ResponsiveLayout="*res://scripts/ui/responsive_layout.gd"
+AudioManager="*res://scripts/audio/audio_manager.gd"
 
 [display]
 
@@ -21,10 +24,20 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://localization/en.po")
+
+[audio]
+
+general/default_playback_type.web=2
 
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.05, 0.03, 0.09, 1)

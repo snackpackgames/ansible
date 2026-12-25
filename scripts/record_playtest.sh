@@ -57,7 +57,7 @@ if [[ "$GODOT_RC" -eq 2 ]]; then
   echo "ERROR: Configured GODOT_BIN/GODOT_PATH is invalid or not executable." >&2
   exit 1
 elif [[ "$GODOT_RC" -ne 0 || -z "${GODOT_BIN:-}" ]]; then
-  echo "ERROR: Godot 4.5+ binary not found (set GODOT_BIN or GODOT_PATH)." >&2
+  echo "ERROR: Godot 4.7+ binary not found (set GODOT_BIN or GODOT_PATH)." >&2
   exit 1
 fi
 

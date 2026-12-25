@@ -17,6 +17,7 @@ RUN_RUST=0
 RUN_WASM=0
 RUN_GO=0
 RUN_GODOT=0
+RUN_WEB_EXPORT=0
 GUT_EXTRA_ARGS=()
 
 usage() {
@@ -29,6 +30,8 @@ Options:
   --wasm-only        Build and verify sim_core.wasm only
   --go-only          Run Go vet and Go wazero bridge tests only
   --godot-only       Run Godot GUT headless tests only
+  --web-export-only  Run Godot headless Web export smoke check only
+  --web-export       Also run Godot headless Web export smoke check
   --gut-args <args>  Extra space-separated arguments forwarded to gut_cmdln.gd
   -h, --help         Show this help message
 EOF
@@ -58,6 +61,15 @@ while [[ $# -gt 0 ]]; do
     --godot-only)
       RUN_ALL=0
       RUN_GODOT=1
+      shift
+      ;;
+    --web-export-only)
+      RUN_ALL=0
+      RUN_WEB_EXPORT=1
+      shift
+      ;;
+    --web-export)
+      RUN_WEB_EXPORT=1
       shift
       ;;
     --gut-args)
@@ -134,7 +146,7 @@ if [[ "$RUN_GODOT" -eq 1 ]]; then
     exit 1
   elif [[ "$GODOT_RC" -ne 0 || -z "${GODOT_BIN:-}" ]]; then
     if [[ "$STRICT" -eq 1 ]]; then
-      echo "ERROR: Godot 4.5+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
+      echo "ERROR: Godot 4.7+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
       exit 1
     fi
     echo "WARNING: Godot binary not found (set GODOT_BIN or GODOT_PATH); skipping Godot headless tests."
@@ -178,6 +190,41 @@ if [[ "$RUN_GODOT" -eq 1 ]]; then
       echo "ERROR: GUT reported 0 passing tests." >&2
       exit 1
     fi
+  fi
+fi
+
+if [[ "$RUN_WEB_EXPORT" -eq 1 ]]; then
+  echo "=========================================="
+  echo " Godot headless Web export smoke check"
+  echo "=========================================="
+  set +e
+  GODOT_BIN="$(find_godot_bin)"
+  GODOT_RC=$?
+  set -e
+
+  if [[ "$GODOT_RC" -eq 2 ]]; then
+    echo "ERROR: Configured GODOT_BIN/GODOT_PATH is invalid or not executable." >&2
+    exit 1
+  elif [[ "$GODOT_RC" -ne 0 || -z "${GODOT_BIN:-}" ]]; then
+    if [[ "$STRICT" -eq 1 ]]; then
+      echo "ERROR: Godot 4.7+ binary not found (set GODOT_BIN or GODOT_PATH). Failing in strict/CI mode." >&2
+      exit 1
+    fi
+    echo "WARNING: Godot binary not found (set GODOT_BIN or GODOT_PATH); skipping Web export smoke check."
+  else
+    echo "Using Godot: $GODOT_BIN ($("$GODOT_BIN" --version))"
+    "$GODOT_BIN" --headless --path client --import --quit
+    rm -rf client/export/web
+    mkdir -p client/export/web
+    "$GODOT_BIN" --headless --path client --export-release "Web" export/web/index.html
+    for artifact in index.html index.js index.wasm index.pck; do
+      if [[ ! -s "client/export/web/$artifact" ]]; then
+        echo "ERROR: Expected non-empty Web export artifact client/export/web/$artifact" >&2
+        exit 1
+      fi
+    done
+    ls -lh client/export/web/index.html client/export/web/index.js client/export/web/index.wasm client/export/web/index.pck
+    echo "Headless Web export smoke check passed!"
   fi
 fi
 

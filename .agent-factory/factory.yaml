@@ -18,6 +18,16 @@ defaults:
   max_consecutive_failures: 3
   environment: default
 
+guardrails:
+  # Keep repo branch conventions (feat/<n>-slug); scripts/check_factory_queue.py and
+  # pr-triage rely on them. check-pr then identifies agent PRs by their result block,
+  # and .github/workflows/agent-pr-check.yml identifies them by commit author.
+  branch_root: ""
+  frozen_paths:
+    - .agent-factory/**
+    - .github/workflows/**
+    - scripts/agent_pr_substance.sh
+
 templates:
   home: https://raw.githubusercontent.com/brebory/home/main/templates/antigravity-triggers
 

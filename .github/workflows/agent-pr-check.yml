@@ -1,0 +1,109 @@
+name: Agent PR Check
+
+# Blocks hollow PRs from the nightly implement agent (see #134 and #138: no code
+# written, a placeholder README added so GitHub would accept the PR, and a PR body
+# describing features that did not exist).
+#
+# Agent PRs are identified by commit author (the sandbox sets GIT_AUTHOR_EMAIL in
+# .agent-factory/environments/default.yaml), not by anything the model writes.
+# For agent PRs on implementation branches (feat/fix/chore/refactor) this job:
+#   1. runs scripts/agent_pr_substance.sh, taken from the base commit so the PR cannot edit it;
+#   2. requires the agent-factory result block when every commit is the agent's
+#      (once a human commits on top, the human owns the PR description);
+#   3. runs `agent-factory check-pr`, which re-checks the run contract and verify
+#      commands from the base branch's .agent-factory/ config.
+# Wayfinding PRs (spike/*), docs/* PRs, and human PRs skip steps 1-2. Agent PRs with a
+# result block still get check-pr, whose substance check allows docs-only diffs on docs/*.
+#
+# The job always runs and reports, so it can be a required status check.
+# Uses `pull_request` (not `pull_request_target`): PR code runs without repository secrets.
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: agent-pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  AGENT_EMAIL: ansible-agent@snackpackgames.local
+
+jobs:
+  agent-pr-check:
+    name: Agent PR Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check-pr and the substance check read the base commit
+
+      - name: Classify PR
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          authors="$(git log --format=%ae "${BASE_SHA}..${HEAD_SHA}" | sort -u)"
+          agent=false
+          agent_only=false
+          if grep -qxF "$AGENT_EMAIL" <<< "$authors"; then
+            agent=true
+            if [ "$(grep -cvxF "$AGENT_EMAIL" <<< "$authors" || true)" -eq 0 ]; then
+              agent_only=true
+            fi
+          fi
+          implement=false
+          if [ "$agent" = true ]; then
+            case "$HEAD_REF" in
+              feat/* | fix/* | chore/* | refactor/*) implement=true ;;
+            esac
+          fi
+          echo "Commit authors:"; sed 's/^/  /' <<< "$authors"
+          echo "agent=$agent agent_only=$agent_only implement=$implement"
+          {
+            echo "agent=$agent"
+            echo "agent_only=$agent_only"
+            echo "implement=$implement"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Require a substantive diff
+        if: steps.classify.outputs.implement == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          script="$RUNNER_TEMP/agent_pr_substance.sh"
+          if ! git show "${BASE_SHA}:scripts/agent_pr_substance.sh" > "$script" 2>/dev/null; then
+            echo "Base commit has no scripts/agent_pr_substance.sh; skipping."
+            exit 0
+          fi
+          git checkout -q "$HEAD_SHA"
+          AGENT_PR_BASE="$BASE_SHA" AGENT_PR_BRANCH="$GITHUB_HEAD_REF" bash "$script"
+
+      - name: Require the agent-factory result block
+        if: steps.classify.outputs.implement == 'true' && steps.classify.outputs.agent_only == 'true'
+        run: |
+          set -euo pipefail
+          if jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | grep -qF '<!-- agent-factory:result'; then
+            echo "Result block present."
+          else
+            echo "::error::Agent PR description is missing the <!-- agent-factory:result ... --> block required by the implement run contract."
+            exit 1
+          fi
+
+      - name: Check run contract (agent-factory check-pr)
+        if: steps.classify.outputs.agent == 'true'
+        uses: snackpackgames/agent-factory@main
+        with:
+          command: check-pr
+          comment_pr: "true"

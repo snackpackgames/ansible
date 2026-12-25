@@ -7,12 +7,17 @@ extends Node3D
 ## - Directs cinematic camera angles, VFX plasma bolts/sparks, HUD, and Nakama/local sim
 ## - Supports keyboard, mouse/touch, godot-mcp-runtime, and --auto-playtest video capture
 
+@export var auto_start_battle: bool = true
+
 var _net: NakamaClientAdapter
 var _cam_rig: BattleCameraRig
+var _clock: BattlePlaybackClock
 var _hud: NeonWesternHUD
 var _playtest: AutoPlaytestDriver
+var _terrace_arena: Node3D
 
 var _actors: Dictionary = {}
+var _combatant_rows: Dictionary = {}
 var _vfx_root: Node3D
 var _palette_preset_idx: int = 0
 
@@ -44,9 +49,14 @@ func _ready() -> void:
 	_net.name = "NakamaClientAdapter"
 	add_child(_net)
 
+	_clock = BattlePlaybackClock.new()
+	_clock.name = "BattlePlaybackClock"
+	add_child(_clock)
+
 	_cam_rig = BattleCameraRig.new()
 	_cam_rig.name = "BattleCameraRig"
 	add_child(_cam_rig)
+	_cam_rig.bind_playback_clock(_clock)
 
 	_hud = NeonWesternHUD.new()
 	_hud.name = "NeonWesternHUD"
@@ -57,6 +67,10 @@ func _ready() -> void:
 	_playtest.configure_from_cmdline()
 	add_child(_playtest)
 
+	var audio_unlock := WebAudioUnlock.new()
+	audio_unlock.name = "WebAudioUnlock"
+	add_child(audio_unlock)
+
 	_cam_rig.camera_mode_changed.connect(_hud.set_camera_label)
 	_net.connection_mode_changed.connect(_hud.set_network_label)
 	_net.boot_gate_triggered.connect(_on_boot_gate_triggered)
@@ -66,6 +80,9 @@ func _ready() -> void:
 	_hud.recolor_squad_pressed.connect(_cycle_squad_palette)
 	_hud.restart_battle_pressed.connect(_start_new_battle)
 	_hud.retry_connection_pressed.connect(_on_retry_connection_pressed)
+
+	if not auto_start_battle:
+		return
 
 	if not _net.is_boot_gate_active():
 		_start_new_battle()
@@ -131,8 +148,121 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_target(-1)
 		KEY_RIGHT, KEY_D:
 			_cycle_target(1)
+		KEY_Q:
+			_cam_rig.nudge_targeting_camera(-12.0, 0.0)
+		KEY_E:
+			_cam_rig.nudge_targeting_camera(12.0, 0.0)
+		KEY_C:
+			_cam_rig.set_high_angle_mode(not _cam_rig.high_angle_mode)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			_on_confirm_action()
+
+
+func get_playback_clock() -> BattlePlaybackClock:
+	return _clock
+
+
+func get_camera_rig() -> BattleCameraRig:
+	return _cam_rig
+
+
+func get_actors() -> Dictionary:
+	return _actors
+
+
+## Stage a 3+1 Drifter Squad vs. 1–8 Enemy formation using the Chevron Amphitheater Terrace layout.
+func stage_formation(players: Array, enemies: Array) -> Dictionary:
+	for child in _actors.values():
+		if is_instance_valid(child):
+			child.queue_free()
+	_actors.clear()
+	_combatant_rows.clear()
+
+	var layout := SwarmArenaLayout.compute_formation_layout(players, enemies)
+	var p_positions: Dictionary = layout["player_positions"]
+	var e_positions: Dictionary = layout["enemy_positions"]
+	var e_scales: Dictionary = layout["enemy_scale_overrides"]
+	var e_rows: Dictionary = layout["enemy_rows"]
+
+	for p in players:
+		var pid := String(p.get("id", ""))
+		if not p_positions.has(pid):
+			continue
+		var actor := DrifterActor3D.new()
+		var palette := DrifterRoster.get_palette_for(pid, _palette_preset_idx)
+		add_child(actor)
+		actor.setup(p, palette, p_positions[pid])
+		_actors[pid] = actor
+		_combatant_rows[pid] = "front"
+
+	for e in enemies:
+		var eid := String(e.get("id", ""))
+		if not e_positions.has(eid):
+			continue
+		var actor := DrifterActor3D.new()
+		var palette := DrifterRoster.get_palette_for(eid, _palette_preset_idx)
+		add_child(actor)
+		actor.setup(e, palette, e_positions[eid])
+		var sc: float = float(e_scales.get(eid, 1.0))
+		actor.scale = Vector3.ONE * sc
+		_actors[eid] = actor
+		_combatant_rows[eid] = String(e_rows.get(eid, "front"))
+
+	if _cam_rig != null:
+		_cam_rig.set_arena_bounds(
+			layout["squad_center"],
+			float(layout["squad_span_z"]),
+			layout["enemy_center"],
+			float(layout["enemy_span_z"]),
+			float(layout["enemy_span_x"]),
+			String(layout["formation_label"])
+		)
+	return layout
+
+
+## Dynamically spawn an additional enemy into a vacant Front/Back slot (up to 8 living enemies).
+func spawn_dynamic_enemy(enemy_spec: Dictionary, preferred_row: String = "front") -> DrifterActor3D:
+	var living_enemies: Array = []
+	var front_idx := 0
+	var back_idx := 0
+	for cid in _actors.keys():
+		var a: DrifterActor3D = _actors[cid]
+		if is_instance_valid(a) and not a.is_player:
+			var r := String(_combatant_rows.get(cid, "front"))
+			var rs := back_idx if r == "back" else front_idx
+			if r == "back":
+				back_idx += 1
+			else:
+				front_idx += 1
+			living_enemies.append({
+				"id": cid,
+				"row": r,
+				"row_slot": rs,
+				"slot_index": rs + (SwarmArenaLayout.MAX_ROW_SLOTS if r == "back" else 0),
+			})
+	var vacant := SwarmArenaLayout.find_vacant_enemy_slot(living_enemies, preferred_row)
+	if vacant.is_empty():
+		return null
+
+	var spec := enemy_spec.duplicate(true)
+	spec["faction"] = "enemy"
+	spec["row"] = String(vacant["row"])
+	spec["row_slot"] = int(vacant["row_slot"])
+	spec["slot_index"] = int(vacant["slot_index"])
+	living_enemies.append(spec)
+
+	var layout := SwarmArenaLayout.compute_formation_layout([], living_enemies)
+	var eid := String(spec.get("id", "enemy_spawn_%d" % living_enemies.size()))
+	var pos: Vector3 = layout["enemy_positions"].get(eid, Vector3(6.75, SwarmArenaLayout.BACK_ROW_ELEVATION_Y, 0.0))
+	var actor := DrifterActor3D.new()
+	var palette := DrifterRoster.get_palette_for(eid, _palette_preset_idx)
+	add_child(actor)
+	actor.setup(spec, palette, pos)
+	var sc: float = float(layout["enemy_scale_overrides"].get(eid, 1.0))
+	actor.scale = Vector3.ONE * sc
+	_actors[eid] = actor
+	_combatant_rows[eid] = String(vacant["row"])
+	return actor
 
 
 func _start_new_battle() -> void:
@@ -150,14 +280,14 @@ func _start_new_battle() -> void:
 		return
 	var engine := _net.get_engine()
 
+	var players: Array = []
+	var enemies: Array = []
 	for c in engine.state["combatants"]:
-		var actor := DrifterActor3D.new()
-		var slot: int = int(c["slot_index"])
-		var pos: Vector3 = PLAYER_SLOTS[slot] if String(c["faction"]) == "player" else ENEMY_SLOTS[slot]
-		var palette := DrifterRoster.get_palette_for(String(c["id"]), _palette_preset_idx)
-		add_child(actor)
-		actor.setup(c, palette, pos)
-		_actors[String(c["id"])] = actor
+		if String(c["faction"]) == "player":
+			players.append(c)
+		else:
+			enemies.append(c)
+	stage_formation(players, enemies)
 
 	_hud.set_palette_label(DrifterRoster.get_preset_name(_palette_preset_idx))
 	_hud.set_dispatch("★ OUTLAWS ON THE HORIZON — ANSIBLE SQUAD FORMING LINE-UP!")
@@ -249,9 +379,11 @@ func _on_target_selected(target_id: String) -> void:
 		(_actors[cid] as DrifterActor3D).set_targeted(cid == _selected_target_id)
 	var active_id := engine.get_active_combatant_id()
 	if _actors.has(active_id) and _actors.has(_selected_target_id) and active_id != _selected_target_id:
+		var is_back_row := String(_combatant_rows.get(_selected_target_id, "front")) == "back"
 		_cam_rig.set_mode_target_lock(
 			(_actors[active_id] as DrifterActor3D).home_position,
-			(_actors[_selected_target_id] as DrifterActor3D).home_position
+			(_actors[_selected_target_id] as DrifterActor3D).home_position,
+			is_back_row
 		)
 	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
 
@@ -327,6 +459,8 @@ func _find_skill(actor: Dictionary, skill_id: String) -> Dictionary:
 func _on_confirm_action() -> void:
 	if not _input_unlocked or _busy:
 		return
+	if _cam_rig != null:
+		_cam_rig.reset_targeting_nudge()
 	var engine := _net.get_engine()
 	var active_id := engine.get_active_combatant_id()
 	_execute_turn_action({
@@ -411,7 +545,7 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 				var is_crit := bool(ev["is_crit"])
 				if _actors.has(tid) and actor_node != null:
 					var tnode: DrifterActor3D = _actors[tid]
-					_cam_rig.set_mode_impact_focus(tnode.home_position, actor_node.home_position)
+					_cam_rig.set_mode_impact_focus(tnode.home_position, actor_node.home_position, is_crit)
 					await _spawn_plasma_bolt(actor_node.get_muzzle_world_position(), tnode.home_position + Vector3(0.0, 1.25, 0.0), Color(1.0, 0.72, 0.24) if actor_node.is_player else Color(1.0, 0.22, 0.42))
 					tnode.play_hit_recoil(is_crit)
 					_cam_rig.trigger_shake(0.45 if is_crit else 0.24)
@@ -572,6 +706,8 @@ func _build_frontier_arena() -> void:
 	magenta_fill.omni_range = 24.0
 	magenta_fill.position = Vector3(6.5, 4.5, -4.0)
 	add_child(magenta_fill)
+
+	_terrace_arena = SwarmArenaLayout.build_terrace_geometry(self)
 
 	# Red-rock desert mesa combat floor
 	var floor_mesh := MeshInstance3D.new()
