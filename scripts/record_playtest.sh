@@ -4,6 +4,9 @@
 #
 # Usage:
 #   bash scripts/record_playtest.sh [--mode movie|x11grab] [--out-dir playtest-captures] [--fps 24] [--max-frames 480] [--duration 20]
+#                                   [--scene res://path/Scene.tscn --user-args "--flag --other"] [--name label] [--resolution 1280x720]
+#
+# Without --scene it records the main scene (BattleArena) with `--auto-playtest --auto-quit`.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,10 +19,14 @@ OUT_DIR="$ROOT_DIR/playtest-captures"
 FPS=24
 MAX_FRAMES=480
 DURATION=20
+SCENE=""
+USER_ARGS="--auto-playtest --auto-quit"
+NAME="battle"
+RESOLUTION="1280x720"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --mode|--out-dir|--fps|--max-frames|--duration)
+    --mode|--out-dir|--fps|--max-frames|--duration|--scene|--user-args|--name|--resolution)
       if [[ $# -lt 2 ]]; then
         echo "ERROR: $1 requires a value." >&2
         exit 1
@@ -30,6 +37,10 @@ while [[ $# -gt 0 ]]; do
         --fps) FPS="$2" ;;
         --max-frames) MAX_FRAMES="$2" ;;
         --duration) DURATION="$2" ;;
+        --scene) SCENE="$2" ;;
+        --user-args) USER_ARGS="$2" ;;
+        --name) NAME="$2" ;;
+        --resolution) RESOLUTION="$2" ;;
       esac
       shift 2
       ;;
@@ -69,8 +80,8 @@ esac
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 STAMP="$(date +%Y%m%d_%H%M%S)"
-MP4_OUT="$OUT_DIR/ansible_battle_playtest_${STAMP}.mp4"
-GIF_OUT="$OUT_DIR/ansible_battle_playtest_${STAMP}.gif"
+MP4_OUT="$OUT_DIR/ansible_${NAME}_playtest_${STAMP}.mp4"
+GIF_OUT="$OUT_DIR/ansible_${NAME}_playtest_${STAMP}.gif"
 
 to_godot_path() {
   local p="$1"
@@ -120,11 +131,12 @@ if [[ "$MODE" == "movie" ]]; then
     --path "$CLIENT_PATH_FOR_GODOT" \
     --rendering-driver opengl3 \
     --audio-driver Dummy \
-    --resolution 1280x720 \
+    --resolution "$RESOLUTION" \
     --write-movie "$RAW_AVI_FOR_GODOT" \
     --fixed-fps "$FPS" \
     --quit-after "$MAX_FRAMES" \
-    -- --auto-playtest --auto-quit
+    ${SCENE:+"$SCENE"} \
+    -- $USER_ARGS
 
   if [[ ! -s "$RAW_AVI" ]]; then
     echo "ERROR: MovieWriter produced no output at $RAW_AVI" >&2
@@ -167,8 +179,9 @@ elif [[ "$MODE" == "x11grab" ]]; then
     --path "$CLIENT_PATH_FOR_GODOT" \
     --rendering-driver opengl3 \
     --audio-driver Dummy \
-    --resolution 1280x720 \
-    -- --auto-playtest --auto-quit >/dev/null 2>&1 &
+    --resolution "$RESOLUTION" \
+    ${SCENE:+"$SCENE"} \
+    -- $USER_ARGS >/dev/null 2>&1 &
   GODOT_PID=$!
   sleep 1.5
 
