@@ -102,3 +102,48 @@ msgstr "Guard"
 msgctxt "outpost_role"
 msgid "ROLE_DEFENDER"
 msgstr "Defender"
+
+msgid "COMBAT_NEXT_UP"
+msgstr "Next Up"
+
+msgid "COMBAT_SQUAD"
+msgstr "Squad"
+
+msgid "COMBAT_COMMAND"
+msgstr "Command Deck"
+
+msgid "COMBAT_ATTACK"
+msgstr "Attack"
+
+msgid "COMBAT_SKILLS"
+msgstr "Skills"
+
+msgid "COMBAT_GUARD"
+msgstr "Guard"
+
+msgid "COMBAT_ITEM"
+msgstr "Item"
+
+msgid "COMBAT_FLEE"
+msgstr "Flee"
+
+msgid "COMBAT_PREV"
+msgstr "< Prev"
+
+msgid "COMBAT_NEXT"
+msgstr "Next >"
+
+msgid "COMBAT_NOT_ENOUGH_AP"
+msgstr "Not Enough AP"
+
+msgid "COMBAT_RIDE_AGAIN"
+msgstr "Ride Again (New Skirmish)"
+
+msgid "COMBAT_RETRY_CONNECTION"
+msgstr "Retry Connection"
+
+msgid "COMBAT_CONNECTION_REQUIRED"
+msgstr "Connection Required"
+
+msgid "COMBAT_SETTINGS"
+msgstr "Settings"
