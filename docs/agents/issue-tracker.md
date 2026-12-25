@@ -48,3 +48,11 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+### Destination types and handoff
+
+Every map declares one destination type as a `**Type:**` line under `## Destination`. The types, handoff procedure and issue template are defined in [`afk-pipeline.md`](afk-pipeline.md).
+
+- **Chart a map with a declared type**: `/wayfinder-chart <idea>`.
+- **Hand a finished map off**: `/wayfinder-handoff <map>`.
+- **Park fog**: a `wayfinder:parked` issue, `blocked_by` its trigger and **not** a sub-issue of the map. See [Parking the fog](afk-pipeline.md#parking-the-fog).

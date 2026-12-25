@@ -44,6 +44,7 @@ docker compose up --build
 ## Wayfinder & Issue Pipeline
 
 - All major feature areas are charted as Wayfinder Maps in GitHub Issues (`snackpackgames/ansible`) with destination type `afk-implementation`. See [documentation/wayfinder/maps-index.md](documentation/wayfinder/maps-index.md).
+- Start a map with `/wayfinder-chart <idea>`, work its tickets with `/wayfinder <map>`, and turn a finished map into a plan and issues with `/wayfinder-handoff <map>`. [docs/agents/afk-pipeline.md](docs/agents/afk-pipeline.md) defines the destination types, handoff gates and issue template.
 - To apply `wayfinder:*` labels, native GitHub sub-issue links, and native `blocked_by` edges from a local shell with full `gh` auth, run:
   ```bash
   bash scripts/wire_wayfinder_github.sh
