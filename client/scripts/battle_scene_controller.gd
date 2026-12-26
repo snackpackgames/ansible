@@ -15,6 +15,7 @@ var _clock: BattlePlaybackClock
 var _hud: NeonWesternHUD
 var _playtest: AutoPlaytestDriver
 var _terrace_arena: Node3D
+var _target_preview: CombatTargetPreview3D
 
 var _actors: Dictionary = {}
 var _combatant_rows: Dictionary = {}
@@ -23,6 +24,7 @@ var _palette_preset_idx: int = 0
 
 var _selected_skill_id: String = ""
 var _selected_target_id: String = ""
+var _active_row: String = "front"
 var _input_unlocked: bool = false
 var _busy: bool = false
 
@@ -62,6 +64,10 @@ func _ready() -> void:
 	_hud.name = "NeonWesternHUD"
 	add_child(_hud)
 
+	_target_preview = CombatTargetPreview3D.new()
+	_target_preview.name = "CombatTargetPreview3D"
+	add_child(_target_preview)
+
 	_playtest = AutoPlaytestDriver.new()
 	_playtest.name = "AutoPlaytestDriver"
 	_playtest.configure_from_cmdline()
@@ -76,6 +82,12 @@ func _ready() -> void:
 	_net.boot_gate_triggered.connect(_on_boot_gate_triggered)
 	_hud.skill_selected.connect(_on_skill_selected)
 	_hud.target_selected.connect(_on_target_selected)
+	_hud.row_selected.connect(_on_row_selected)
+	_hud.row_flip_requested.connect(_on_row_flip_requested)
+	_hud.cycle_target_requested.connect(_cycle_target)
+	_hud.camera_nudge_requested.connect(_on_camera_nudge_requested)
+	_hud.camera_high_angle_toggled.connect(_on_camera_high_angle_toggled)
+	_hud.camera_reset_requested.connect(_on_camera_reset_requested)
 	_hud.confirm_action_pressed.connect(_on_confirm_action)
 	_hud.recolor_squad_pressed.connect(_cycle_squad_palette)
 	_hud.restart_battle_pressed.connect(_start_new_battle)
@@ -144,16 +156,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_4:
 			if skills.size() > 3:
 				_on_skill_selected(String(skills[3]["id"]))
+		KEY_5:
+			if skills.size() > 4:
+				_on_skill_selected(String(skills[4]["id"]))
 		KEY_LEFT, KEY_A:
 			_cycle_target(-1)
 		KEY_RIGHT, KEY_D:
 			_cycle_target(1)
 		KEY_Q:
-			_cam_rig.nudge_targeting_camera(-12.0, 0.0)
+			_on_camera_nudge_requested(-12.0, 0.0)
 		KEY_E:
-			_cam_rig.nudge_targeting_camera(12.0, 0.0)
+			_on_camera_nudge_requested(12.0, 0.0)
 		KEY_C:
-			_cam_rig.set_high_angle_mode(not _cam_rig.high_angle_mode)
+			_on_camera_reset_requested()
+		KEY_T:
+			_on_camera_high_angle_toggled()
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			_on_confirm_action()
 
@@ -322,13 +339,15 @@ func _begin_current_turn() -> void:
 		var actor_node: DrifterActor3D = _actors[active_id]
 		_cam_rig.set_mode_command_over_shoulder(actor_node.home_position, Vector3(4.5, 1.3, 0.0))
 		_hud.set_dispatch("★ %s'S TURN — CHOOSE FRONTIER ACTION" % String(active["name"]).to_upper())
-		_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
+		_update_targeting_visuals()
 
 		if _playtest.enabled:
 			_run_auto_playtest_step()
 	else:
 		_input_unlocked = false
-		_hud.refresh_state(engine, "", "", false)
+		if _target_preview != null:
+			_target_preview.clear_all()
+		_hud.refresh_state(engine, "", "", false, _active_row)
 		_hud.set_dispatch("☠ %s PREPARES TO STRIKE..." % String(active["name"]).to_upper())
 		await get_tree().create_timer(0.65).timeout
 		_execute_turn_action({})
@@ -367,7 +386,7 @@ func _on_skill_selected(skill_id: String) -> void:
 		return
 	_selected_skill_id = skill_id
 	_ensure_valid_target_for_skill(active, skill_id)
-	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
+	_update_targeting_visuals()
 
 
 func _on_target_selected(target_id: String) -> void:
@@ -385,7 +404,63 @@ func _on_target_selected(target_id: String) -> void:
 			(_actors[_selected_target_id] as DrifterActor3D).home_position,
 			is_back_row
 		)
-	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
+	_update_targeting_visuals()
+
+
+func _on_row_selected(row_name: String) -> void:
+	if not _input_unlocked or _busy:
+		return
+	_active_row = row_name
+	var engine := _net.get_engine()
+	for e in engine.state.get("combatants", []):
+		if String(e["faction"]) == "enemy" and bool(e["alive"]) and String(e.get("row", "front")) == _active_row:
+			_selected_target_id = String(e["id"])
+			break
+	_update_targeting_visuals()
+
+
+func _on_row_flip_requested() -> void:
+	_on_row_selected("back" if _active_row == "front" else "front")
+
+
+func _on_camera_nudge_requested(delta_yaw: float, delta_elev: float) -> void:
+	if _cam_rig != null:
+		_cam_rig.nudge_targeting_camera(delta_yaw, delta_elev)
+
+
+func _on_camera_high_angle_toggled() -> void:
+	if _cam_rig != null:
+		_cam_rig.set_high_angle_mode(not _cam_rig.high_angle_mode)
+		if _hud != null and _hud.targeting_hud != null:
+			_hud.targeting_hud.set_high_angle_active(_cam_rig.high_angle_mode)
+
+
+func _on_camera_reset_requested() -> void:
+	if _cam_rig != null:
+		_cam_rig.reset_targeting_nudge()
+		if _hud != null and _hud.targeting_hud != null:
+			_hud.targeting_hud.set_high_angle_active(false)
+
+
+func _update_targeting_visuals() -> void:
+	var engine := _net.get_engine()
+	var active_id := engine.get_active_combatant_id()
+	var active := engine.get_combatant(active_id)
+	var skill := _find_skill(active, _selected_skill_id) if not active.is_empty() else {}
+	var preview := CombatTargetingHUD.compute_target_preview(skill, _selected_target_id, _active_row, engine.state.get("combatants", []))
+
+	var players: Array = []
+	var enemies: Array = []
+	for c in engine.state.get("combatants", []):
+		if String(c["faction"]) == "player":
+			players.append(c)
+		else:
+			enemies.append(c)
+
+	if _target_preview != null:
+		_target_preview.rebuild_overlays(preview, enemies, players, _actors, skill, true)
+
+	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true, _active_row)
 
 
 func _cycle_target(step: int) -> void:
@@ -395,12 +470,25 @@ func _cycle_target(step: int) -> void:
 		return
 	var skill := _find_skill(active, _selected_skill_id)
 	var tmode := String(skill.get("target_mode", "single_enemy"))
-	if tmode != "single_enemy" and tmode != "single_ally":
+	if tmode == "row":
+		_on_row_flip_requested()
 		return
-	var faction := "player" if tmode == "single_ally" else "enemy"
-	var candidates := engine.get_living_by_faction(faction)
+	if tmode == "all_enemies" or tmode == "ricochet" or tmode == "self_only":
+		return
+
+	var candidates: Array[Dictionary] = []
+	if tmode == "single_downed_ally":
+		for c in engine.state.get("combatants", []):
+			if String(c["faction"]) == "player" and (not bool(c["alive"]) or int(c["hp"]) <= 0):
+				candidates.append(c)
+	elif tmode == "single_ally":
+		candidates = engine.get_living_by_faction("player")
+	else:
+		candidates = engine.get_living_by_faction("enemy")
+
 	if candidates.is_empty():
 		return
+
 	var idx := 0
 	for i in range(candidates.size()):
 		if String(candidates[i]["id"]) == _selected_target_id:
@@ -419,12 +507,29 @@ func _ensure_valid_target_for_skill(active: Dictionary, skill_id: String) -> voi
 
 	if tmode == "self_only":
 		_selected_target_id = String(active["id"])
-	elif tmode == "all_enemies":
+	elif tmode == "all_enemies" or tmode == "ricochet":
 		var enemies := engine.get_living_by_faction("enemy")
 		_selected_target_id = String(enemies[0]["id"]) if not enemies.is_empty() else ""
 		for e in enemies:
 			if _actors.has(String(e["id"])):
 				(_actors[String(e["id"])] as DrifterActor3D).set_targeted(true)
+	elif tmode == "row":
+		var enemies := engine.get_living_by_faction("enemy")
+		for e in enemies:
+			if String(e.get("row", "front")) == _active_row:
+				if _selected_target_id == "" or String(_combatant_rows.get(_selected_target_id, "front")) != _active_row:
+					_selected_target_id = String(e["id"])
+				if _actors.has(String(e["id"])):
+					(_actors[String(e["id"])] as DrifterActor3D).set_targeted(true)
+	elif tmode == "single_downed_ally":
+		var downed: Array[Dictionary] = []
+		for c in engine.state.get("combatants", []):
+			if String(c["faction"]) == "player" and (not bool(c["alive"]) or int(c["hp"]) <= 0):
+				downed.append(c)
+		if not downed.is_empty():
+			_selected_target_id = String(downed[0]["id"])
+			if _actors.has(_selected_target_id):
+				(_actors[_selected_target_id] as DrifterActor3D).set_targeted(true)
 	elif tmode == "single_ally":
 		var allies := engine.get_living_by_faction("player")
 		var valid := false
@@ -461,6 +566,8 @@ func _on_confirm_action() -> void:
 		return
 	if _cam_rig != null:
 		_cam_rig.reset_targeting_nudge()
+	if _target_preview != null:
+		_target_preview.clear_all()
 	var engine := _net.get_engine()
 	var active_id := engine.get_active_combatant_id()
 	_execute_turn_action({

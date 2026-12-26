@@ -8,10 +8,19 @@ extends CanvasLayer
 
 signal skill_selected(skill_id: String)
 signal target_selected(target_id: String)
+signal row_selected(row_name: String)
+signal row_flip_requested()
+signal cycle_target_requested(direction: int)
+signal camera_nudge_requested(delta_yaw: float, delta_elev: float)
+signal camera_high_angle_toggled()
+signal camera_reset_requested()
 signal confirm_action_pressed()
 signal recolor_squad_pressed()
 signal restart_battle_pressed()
 signal retry_connection_pressed()
+
+var targeting_hud: CombatTargetingHUD
+var _active_row: String = "front"
 
 const HOLO_SHADER: Shader = preload("res://shaders/neon_western_holo.gdshader")
 
@@ -109,6 +118,21 @@ func _build_ui() -> void:
 	_enemy_plates_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_enemy_plates_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_enemy_plates_layer)
+
+	targeting_hud = CombatTargetingHUD.new()
+	targeting_hud.name = "CombatTargetingHUD"
+	_root.add_child(targeting_hud)
+	targeting_hud.target_selected.connect(func(tid: String) -> void: target_selected.emit(tid))
+	targeting_hud.row_selected.connect(func(r: String) -> void:
+		_active_row = r
+		row_selected.emit(r)
+	)
+	targeting_hud.confirm_action_requested.connect(func() -> void: confirm_action_pressed.emit())
+	targeting_hud.cycle_target_requested.connect(func(dir: int) -> void: cycle_target_requested.emit(dir))
+	targeting_hud.row_flip_requested.connect(func() -> void: row_flip_requested.emit())
+	targeting_hud.camera_nudge_requested.connect(func(dy: float, de: float) -> void: camera_nudge_requested.emit(dy, de))
+	targeting_hud.camera_high_angle_toggled.connect(func() -> void: camera_high_angle_toggled.emit())
+	targeting_hud.camera_reset_requested.connect(func() -> void: camera_reset_requested.emit())
 
 	# === TOP BAR: Outpost Emblem | Wanted Turn Timeline | Camera & Recolor ===
 	var top_bar := HBoxContainer.new()
@@ -448,10 +472,32 @@ func set_dispatch(msg: String) -> void:
 		_dispatch_label.text = msg
 
 
-func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_target_id: String, input_unlocked: bool) -> void:
+func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_target_id: String, input_unlocked: bool, active_row: String = "front") -> void:
 	_current_skill_id = selected_skill_id
 	_current_target_id = selected_target_id
+	_active_row = active_row
 	_round_label.text = "★ ANSIBLE OUTPOST // ROUND %d" % int(engine.state.get("round", 1))
+
+	var active_id := engine.get_active_combatant_id()
+	var active := engine.get_combatant(active_id)
+	var active_skill: Dictionary = {}
+	if not active.is_empty():
+		for s in active.get("skills", []):
+			if String(s["id"]) == selected_skill_id:
+				active_skill = s
+				break
+
+	var players: Array = []
+	var enemies: Array = []
+	for c in engine.state.get("combatants", []):
+		if String(c["faction"]) == "player":
+			players.append(c)
+		else:
+			enemies.append(c)
+
+	if targeting_hud != null:
+		var preview := CombatTargetingHUD.compute_target_preview(active_skill, selected_target_id, _active_row, engine.state.get("combatants", []))
+		targeting_hud.refresh_targeting(preview, active_skill, players, enemies, selected_target_id, _active_row, true)
 
 	# Update turn timeline strip
 	for child in _turn_strip.get_children():
@@ -478,7 +524,6 @@ func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_tar
 	# Update Drifter Squad cards
 	for child in _squad_container.get_children():
 		child.queue_free()
-	var active_id := engine.get_active_combatant_id()
 	for c in engine.state.get("combatants", []):
 		if String(c["faction"]) != "player":
 			continue
@@ -590,6 +635,27 @@ func _build_squad_card(c: Dictionary, is_active: bool) -> PanelContainer:
 	name_lbl.add_theme_font_size_override("font_size", 12)
 	top.add_child(name_lbl)
 
+	var threat_kind := targeting_hud.get_squad_threat_kind(String(c["id"])) if targeting_hud != null else ""
+	if threat_kind != "":
+		var warn_pill := PanelContainer.new()
+		warn_pill.name = "SquadThreatPill"
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.24, 0.05, 0.07, 0.92)
+		sb.border_color = COL_CRIMSON
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(2)
+		sb.content_margin_left = 4
+		sb.content_margin_right = 4
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		warn_pill.add_theme_stylebox_override("panel", sb)
+		var wl := Label.new()
+		wl.text = "⚠ TARGETED" if threat_kind == "single" else "⚠ AOE IN"
+		wl.add_theme_color_override("font_color", COL_CRIMSON)
+		wl.add_theme_font_size_override("font_size", 9)
+		warn_pill.add_child(wl)
+		top.add_child(warn_pill)
+
 	var ap_lbl := Label.new()
 	ap_lbl.text = _format_pips(int(c["ap"]), int(c["max_ap"]))
 	ap_lbl.add_theme_color_override("font_color", COL_CYAN)
@@ -684,6 +750,8 @@ func _ensure_enemy_plate(c: Dictionary, is_targeted: bool) -> void:
 func update_enemy_plate_positions(camera: Camera3D, actors: Dictionary) -> void:
 	if camera == null:
 		return
+	if targeting_hud != null:
+		targeting_hud.update_projections(camera, actors)
 	for cid in _enemy_plates.keys():
 		var plate: PanelContainer = _enemy_plates[cid]
 		if not plate.visible or not actors.has(cid):
