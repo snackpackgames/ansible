@@ -4,6 +4,7 @@ PS1-style low-poly assets for the Godot client: characters, environments for bat
 expedition story scenes (frontier buildings, streets, outposts), and spaceships. Blender 5.3
 lives at `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`. The user watches live
 through the blender MCP, which allows one agent session connected at a time.
+In a cloud session there is no Blender window: follow [Cloud sessions](#cloud-sessions-headless).
 
 Every asset is built by a script, and the script is the source of truth. All geometry comes
 from its `P` parameter dict, so a hand edit the user makes in Blender gets baked back into `P`
@@ -23,6 +24,25 @@ before the next rebuild. Characters get one folder each: the turnaround sheet,
 - **Session hygiene**: for multi-part assets, start a fresh agent session per major part
   so renders don't pile up in context (the script + `P` is the source of truth). Run batch
   prop or building variants headless with `blender -b`.
+
+## Cloud sessions (headless)
+
+`bash scripts/setup_blender.sh` installs the official `bpy` 5.3.1 wheel from PyPI and a `blender`
+command that runs it. Every `blender -b ...` command in this guide works as written. Differences
+from the desktop app:
+
+- **No MCP**: the `blender` MCP tools need an open Blender window, so they can't connect. Run
+  scripts with `blender -b <file>.blend --python <script>` instead.
+- **Look** (step 4 of the loop) with `assets/look.py`, then open the PNG:
+  `blender -b assets/<name>/<name>.blend --python assets/look.py -- --out <scratchpad>/look.png --view front side`.
+  Add `--objects` to frame a part and `--shading solid` to judge shape without textures.
+- **Save** by ending the script with `bpy.ops.wm.save_mainfile()`; nothing persists between
+  commands otherwise. The user can't watch, so send them the PNG at the review step.
+- **Renders** run on the CPU: Workbench and Cycles are quick, EEVEE takes several seconds a frame.
+- **Sculpting**: brush strokes need a viewport. Shape high-poly meshes with voxel remesh,
+  modifiers and numpy displacement; QuadriFlow, Decimate and Cycles baking all work.
+- Rebuilding repacks the UV atlas and can move islands by a texel, so textures change even when
+  `P` doesn't. Test rebuilds on a copy of the character's folder, not just the `.blend`.
 
 ## Where each shape comes from
 
