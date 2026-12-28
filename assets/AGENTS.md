@@ -18,7 +18,7 @@ before the next rebuild. Characters get one folder each: the turnaround sheet,
   forward is `-Y` in Blender (exports to `-Z` in Godot with glTF `+Y Up`), and `+X` is the
   character's left (symmetric parts are modelled on `+X` and mirrored).
 - **Triangle budgets** (PS1 WebGL2/mobile defaults; override per asset in `P["tri_budget"]`):
-  hero characters 1,000–3,500 tris (Signal Mystic is ~2,900; crowd/LOD copy ≤ 800),
+  hero characters 1,000–3,500 tris (Signal Mystic is ~3,000; crowd/LOD copy ≤ 800),
   props/weapons 100–500 (hero props ≤ 1,000), buildings/ships 500–3,000, battle scene
   total ≤ 15,000.
 - **Session hygiene**: for multi-part assets, start a fresh agent session per major part
@@ -52,8 +52,18 @@ from the desktop app:
   blobs. For curved flat-profile silhouettes (rifle stocks, hat brims, ship fins, poncho
   hems), threshold an orthographic `side.png`, trace the contour, simplify to ~30 points,
   extrude to spec width, and bevel.
-- **Generator** (`generate_3d`): organic shapes you'd have to sculpt, such as alien faces,
-  creatures or rock formations. It costs the user a credit, so ask first. Pay only for base
+- **Sculpt, retopo, bake** (free): organic characters and creatures, whose shape comes from
+  curves rather than measurements. The sculpt script and its `P` are the source of truth.
+  1. **Sculpt** high-poly, ignoring topology and the triangle budget: block out with blobs, voxel
+     remesh into one skin, subdivide, then add detail. Settle silhouette and character against
+     the reference views here, and get the user's OK before retopo.
+  2. **Retopo** to `P["tri_budget"]` in quads, planned for the rig: place rings by script at the
+     joints and project them onto the sculpt, following the joint-loop rule below. QuadriFlow
+     can fill areas that don't bend, but it doesn't know where joints are.
+  3. **Bake** the sculpt's shading (ambient occlusion, creases) and paint it into the 512 px
+     albedo. `character_palette.gdshader` has no normal-map input, so don't bake normal maps.
+- **Generator** (`generate_3d`): organic shapes when the user prefers a generated base to a
+  sculpt, such as alien faces, creatures or rock formations. It costs the user a credit, so ask first. Pay only for base
   generation—do retopology and rigging free in Blender, and skip paid PBR textures when
   hand-painting PS1 textures or palette-region maps. Do not use Hunyuan3D 2.0 for
   commercial assets (its license excludes the EU, UK and South Korea).
@@ -71,6 +81,17 @@ from the desktop app:
     copy to `P["tri_budget"]`, preserving UVs and baking base colour (and normal map if
     needed) from the original.
 - **The user**: which version, and when it's done.
+
+## Joint loops
+
+Every joint where one skin bends (elbow, knee, shoulder, neck, creature limbs) needs **at least
+three rings**: one on the joint and one on each side, close enough to share the bend. One ring
+pinches the limb flat. Build them in before rigging, count them on the evaluated mesh, and cut
+them along the existing surface so the silhouette stays put (`cut_loop` in
+`mystic/build_signal_mystic.py`). Exempt: rigid parts that turn on a hinge or drum (Y33-H4W's
+limbs), and finger joints, where one ring is enough at this size.
+
+Decimating a generated mesh leaves no planned loops, so retopologise the areas that bend.
 
 ## Loop for every change
 

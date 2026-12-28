@@ -102,6 +102,7 @@ P = {
     "elbow": (0.66, 0.06, 1.34),
     "cuff": (0.69, 0.02, 0.96),
     "sleeve_r": (0.12, 0.24, 0.23, 0.21),  # inner, shoulder, elbow, cuff
+    "elbow_loops": 0.10,  # extra ring this far above and below the elbow, so it can bend (m)
     "cuff_ring": (0.235, 0.905, 1.066),  # radius, bottom z, top z (chunky turn-back cuff)
     # open hands, rig rest pose (right hand at +X, palm toward the body, fingers down).
     # Each digit is one continuous tube with edge loops at knuckle + both joints.
@@ -119,6 +120,8 @@ P = {
     "wrist": ((0.70, -0.01, 0.88), (0.69, 0.01, 0.97), 0.12),
     # legs + boots (right boot at +X, mirrored)
     "leg_x": 0.27, "leg_r": 0.13, "leg_z": (0.40, 0.78),
+    "knee_z": 0.56, "knee_loops": 0.05,  # knee ring, and one this far above and below it
+    "leg_front_tuck": 0.0622,  # front corner of the bottom ring pulled back (+Y) inside the boot
     # shaft: rings (z, w, d, y-offset, chamfer) narrow at the ankle, flaring at the top
     "boot_shaft": [(0.14, 0.26, 0.30, 0.05, 0.35), (0.30, 0.27, 0.29, 0.05, 0.35),
                    (0.42, 0.32, 0.33, 0.05, 0.35), (0.48, 0.35, 0.36, 0.05, 0.35),
@@ -649,6 +652,13 @@ def tube(bm, pts, radii, sides=6, ref=(0, 1, 0)):
             bm.faces.new((a[i], a[j], b[j], b[i]))
     bm.faces.new(list(reversed(rings[0])))
     bm.faces.new(rings[-1])
+    return rings
+
+
+def cut_loop(bm, point, normal):
+    """Add an edge loop where a plane crosses the mesh, without changing its shape."""
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+                           plane_co=point, plane_no=normal)
 
 
 def build(only=None):
@@ -740,6 +750,10 @@ def build(only=None):
     # --- sleeves + cuffs (mirrored) ---
     bm = bmesh.new()
     tube(bm, [P["shoulder_inner"], P["shoulder"], P["elbow"], P["cuff"]], P["sleeve_r"], sides=6)
+    elbow = Vector(P["elbow"])
+    for end in (P["shoulder"], P["cuff"]):  # before the cuff ring is added, so it stays uncut
+        along = (Vector(end) - elbow).normalized()
+        cut_loop(bm, elbow + along * P["elbow_loops"], along)
     cr, cz0, cz1 = P["cuff_ring"]
     cx, cy, _ = P["cuff"]
     tube(bm, [Vector((cx, cy, cz1)), Vector((cx, cy, cz0))], [cr, cr], sides=6)
@@ -789,14 +803,18 @@ def build(only=None):
     ga, gb, ra, rb = P["glove_cuff"]
     tube(bm, [ga, gb], [ra, rb], sides=8)
     wa, wb, wr = P["wrist"]
-    tube(bm, [wa, wb], [wr, wr], sides=6)
+    tube(bm, [wa, wb], [wr, wr], sides=6, ref=(1, 0, 0))
     new_obj("SM_Hands", bm, col, ["MS_Glove"], mirror=True)
 
     # --- legs (mirrored) ---
     bm = bmesh.new()
     lx = P["leg_x"]
     z0, z1 = P["leg_z"]
-    tube(bm, [(lx, 0, z0), (lx, 0, z1)], [P["leg_r"], P["leg_r"] * 1.1], sides=6)
+    rings = tube(bm, [(lx, 0, z0), (lx, 0, z1)], [P["leg_r"], P["leg_r"] * 1.1], sides=6,
+                 ref=(1, 0, 0))
+    min(rings[0], key=lambda v: v.co.y).co.y += P["leg_front_tuck"]
+    for dz in (-P["knee_loops"], 0.0, P["knee_loops"]):
+        cut_loop(bm, (lx, 0, P["knee_z"] + dz), (0, 0, 1))
     new_obj("SM_Legs", bm, col, ["MS_Pants"], mirror=True)
 
     # --- boots (mirrored): flared shaft, tapered foot, sole ---
