@@ -198,7 +198,14 @@ def sleeve(p, joints):
     sh, up, lo, hd = f"{s}Shoulder", f"{s}UpperArm", f"{s}LowerArm", f"{s}Hand"
     # as wide as the sleeve is thick: any narrower pinches the armpit when the arm lifts
     w = blend({sh: 1.0}, {up: 1.0}, across_joint(p, joints, sh, up, lo, 0.24))
-    return blend(w, {lo: 1.0}, across_joint(p, joints, up, lo, hd, 0.15))
+    w = blend(w, {lo: 1.0}, across_joint(p, joints, up, lo, hd, 0.15))
+    return blend(w, {hd: 1.0}, wrist(p, joints, s))
+
+
+def wrist(p, joints, s):
+    """0..1 share of the hand. The sleeve end, its cuff and the glove's rim all use it, so they
+    bend and stretch together and the glove stays inside the cuff."""
+    return across_joint(p, joints, f"{s}LowerArm", f"{s}Hand", f"{s}HandTip", 0.12)
 
 
 def leg(p, joints):
@@ -271,7 +278,8 @@ def assign_weights(meshes, joints):
                     if digit:
                         weights[i] = digit_weights(p, side_of(c), digit, joints)
                     elif ob.name == "SM_Hands":
-                        weights[i] = {f"{side_of(c)}Hand": 1.0}
+                        s = side_of(c)
+                        weights[i] = blend({f"{s}LowerArm": 1.0}, {f"{s}Hand": 1.0}, wrist(p, joints, s))
                     elif ob.name == "SM_Boots":
                         weights[i] = boot(p, c)
                     elif ob.name == "SM_Trousers":  # belt and buckle: rigid on the hips

@@ -28,6 +28,7 @@ from mathutils.bvhtree import BVHTree
 MYSTIC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(os.path.dirname(MYSTIC_DIR), "yeehaw", "anims"))  # last: it has clips of the same names
 import anim_common as ac  # noqa: E402
+from rig_signal_mystic import islands  # noqa: E402
 
 WEAPONS_DIR = os.path.join(os.path.dirname(MYSTIC_DIR), "weapons")
 WEAPON = "signal_revolver"  # change with use_weapon()
@@ -71,6 +72,7 @@ INDEX_ALONG, INDEX_TRIGGER = (4.0, 3.0, 3.0), (18.0, 38.0, 42.0)
 # forward along its inner side
 THUMB_DIRS = {"Metacarpal": (-0.92, 0.10, -0.38), "Proximal": (-0.70, 0.10, -0.70), "Distal": (-0.10, 0.0, -1.0)}
 PUMP_THUMB_DIRS = {"Metacarpal": (-0.80, 0.35, -0.30), "Proximal": (-0.95, 0.20, -0.15), "Distal": (-0.95, 0.0, 0.10)}
+TWIST_SHARE = (0.4, 0.8)  # of the hand's twist, taken by the upper arm and forearm
 MAX_WRIST = 60.0  # degrees between forearm and hand
 
 
@@ -174,12 +176,16 @@ def reach(rig, side, socket_world, pole):
     ac._set_bone_world_basis(upper, ac._orthonormal_basis_from_y_and_hint_z((elbow - shoulder).normalized(), -pole))
     bpy.context.view_layer.update()
     fore = (shoulder + u * dist - lower.head).normalized()
-    # half of the hand's twist goes into the forearm, as a real one does
+    # the arm turns with the hand, so the sleeve isn't wrung at the wrist
     bend = ac._orthonormal_basis_from_y_and_hint_z(fore, -pole)
     swing = hand_world.to_3x3().col[1].rotation_difference(fore).to_matrix()
     want = swing @ hand_world.to_3x3()
     twist = math.atan2(bend.col[0].cross(want.col[0]).dot(fore), bend.col[0].dot(want.col[0]))
-    ac._set_bone_world_basis(lower, Matrix.Rotation(twist / 2.0, 3, fore) @ bend)
+    along = (elbow - shoulder).normalized()
+    ac._set_bone_world_basis(upper, Matrix.Rotation(twist * TWIST_SHARE[0], 3, along)
+                             @ ac._orthonormal_basis_from_y_and_hint_z(along, -pole))
+    bpy.context.view_layer.update()
+    ac._set_bone_world_basis(lower, Matrix.Rotation(twist * TWIST_SHARE[1], 3, fore) @ bend)
     bpy.context.view_layer.update()
     ac._set_bone_world_basis(hand, hand_world.to_3x3())
     bpy.context.view_layer.update()
@@ -309,6 +315,26 @@ def audit_clash(meshes, parts, first, last):
     return not bad
 
 
+def audit_cuffs(meshes, first, last):
+    """Frames where a hand cuts through the side of its sleeve cuff."""
+    sleeves, hands = (next(o for o in meshes if o.name == n) for n in ("SM_Sleeves", "SM_Hands"))
+    rest = sleeves.data.vertices
+    cuff = {i for c in islands(sleeves.data) if min(rest[i].co.z for i in c) < 0.9 for i in c}
+    assert cuff, "no sleeve cuffs found"
+
+    def side(poly):
+        z = [rest[i].co.z for i in poly.vertices]
+        return cuff.issuperset(poly.vertices) and max(z) - min(z) > 0.05
+
+    bad = []
+    for frame in range(first, last + 1):
+        bpy.context.scene.frame_set(frame)
+        if BVHTree.FromPolygons(*_faces(sleeves, side)).overlap(BVHTree.FromPolygons(*_faces(hands))):
+            bad.append(frame)
+    print("HAND THROUGH CUFF: " + (f"f{bad[0]}-{bad[-1]} ({len(bad)})" if bad else "none"))
+    return not bad
+
+
 def apply_pose(rig, d):
     ac.reset_to_rest(rig)
     ac.set_hips_world_offset(rig, d["hip"])
@@ -366,6 +392,7 @@ def build_clip(name, keys, loop=False, sheet=None, planted=None, wobble=None):
     ok, _ = ac.audit_clip(rig, shown, first, last, is_loop=loop,
                           planted_fn=(lambda _side, f: planted(f)) if planted else None)
     ok &= audit_clash(meshes, parts, first, last)
+    ok &= audit_cuffs(meshes, first, last)
     if "gun" in keys[0][1]:
         held = far < 0.005 and bend <= MAX_WRIST
         ok &= held

@@ -106,7 +106,10 @@ P = {
     # extra rings so the shoulder and elbow can bend (five each, counting the joint's own):
     # fractions along inner-shoulder, shoulder-elbow and elbow-cuff
     "sleeve_loops": [(0.35, 0.68), (0.13, 0.28, 0.70, 0.85), (0.17, 0.33)],
-    "cuff_ring": (0.235, 0.905, 1.066),  # radius, bottom z, top z (chunky turn-back cuff)
+    # chunky turn-back cuff, top to bottom (centre, radius): centred on the glove, whose rim it
+    # must hold when the wrist bends, with a loop at the wrist to bend on
+    "cuff_rings": [((0.690, 0.015, 1.080), 0.240), ((0.695, 0.000, 0.950), 0.255),
+                   ((0.700, -0.015, 0.835), 0.255)],
     # open hands, rig rest pose (right hand at +X, palm toward the body, fingers down).
     # Each digit is one continuous tube with edge loops at knuckle + both joints.
     "palm": ((0.70, -0.02, 0.70), (0.17, 0.34, 0.24)),    # centre, size (x thick, y wide, z)
@@ -119,7 +122,7 @@ P = {
     "finger_root": 0.03,                          # how far the tube starts inside the palm
     "thumb_knuckle": (0.65, -0.19, 0.69), "thumb_dir": (-0.25, -0.50, -0.83),
     "thumb_len": 0.19, "thumb_w": 0.08, "thumb_t": 0.075,
-    "glove_cuff": ((0.70, -0.02, 0.80), (0.70, -0.02, 0.905), 0.18, 0.195),  # a, b, r_a, r_b
+    "glove_cuff": ((0.70, -0.02, 0.80), (0.70, -0.02, 0.905), 0.18, 0.18),  # a, b, r_a, r_b
     "wrist": ((0.70, -0.01, 0.88), (0.69, 0.01, 0.97), 0.12),
     # legs + boots (right boot at +X, mirrored)
     "leg_x": 0.27, "leg_r": 0.13, "leg_z": (0.40, 0.78),
@@ -764,9 +767,9 @@ def build(only=None):
     for i, cuts in enumerate(P["sleeve_loops"]):  # before the cuff ring, so it stays uncut
         for t in cuts:  # tilted between the rings either side, so cuts never cross them
             cut_loop(bm, path[i].lerp(path[i + 1], t), facing[i].lerp(facing[i + 1], t))
-    cr, cz0, cz1 = P["cuff_ring"]
-    cx, cy, _ = P["cuff"]
-    tube(bm, [Vector((cx, cy, cz1)), Vector((cx, cy, cz0))], [cr, cr], sides=6)
+    for (c, _), ring_verts in zip(P["cuff_rings"], tube(bm, *zip(*P["cuff_rings"]), sides=6)):
+        for v in ring_verts:
+            v.co.z = c[2]  # level rings, so the trim runs straight
     new_obj("SM_Sleeves", bm, col, ["MS_Coat"], mirror=True)
 
     # --- backpack radio + antenna ---
@@ -1059,10 +1062,11 @@ def paint_part(ob, p, n, face):
         elbow = np.array(P["elbow"])
         near = np.clip(1 - np.linalg.norm(np.c_[ax, p[:, 1:]] - elbow, axis=1) / 0.18, 0, 1)
         rgb = _grimy(p, n, _pal("coat"), 1.0 + near)
-        cr, cz0, cz1 = P["cuff_ring"]
+        levels = {round(c[2], 3) for c, _ in P["cuff_rings"]}
+        cz0, cz1 = min(levels), max(levels)
         me = ob.data
         zs = lambda pg: {round(me.vertices[v].co.z, 3) for v in pg.vertices}
-        cuff = _face_tag(ob, lambda pg: zs(pg) == {round(cz0, 3), round(cz1, 3)})[face]  # sides
+        cuff = _face_tag(ob, lambda pg: len(zs(pg)) == 2 and zs(pg) <= levels)[face]  # sides
         d = np.minimum(np.abs(p[:, 2] - cz1), np.abs(p[:, 2] - cz0))
         d[~cuff] = 1.0
         _apply_trim(rgb, emit, reg, d)
