@@ -35,6 +35,9 @@ bash scripts/record_playtest.sh --mode x11grab --duration 20
 # Verify Godot + godot-mcp-runtime setup
 bash scripts/setup_mcp.sh
 
+# Install headless Blender (`blender -b`) on Linux / cloud sessions
+bash scripts/setup_blender.sh
+
 # Boot local Nakama + PostgreSQL + Go/WASM server stack
 docker compose up --build
 ```
