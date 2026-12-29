@@ -1,8 +1,8 @@
 class_name DrifterModel
 extends Node3D
 ## A rigged Drifter GLB with its CharacterPalette, battle clips, sidearm and (for Signal Mystic)
-## CRT face. "weapon" is what it carries until equip_weapon() swaps it. A weapon with a
-## "clip_prefix" plays its own set of clips (shotgun_idle, shotgun_attack, ...).
+## CRT face. It carries "default_weapon" until equip_weapon() swaps it. "weapon_fits" lists the
+## weapons this body can hold and the model made for its hands. A model with a "clip_prefix" plays its own set of clips (shotgun_idle, shotgun_attack, ...).
 ##
 ##   var model := DrifterModel.create("signal_mystic")
 ##   add_child(model)
@@ -24,7 +24,11 @@ const MODELS := {
 		"palette": "signal_mystic_palette.tres",
 		"region_map": "T_SignalMystic_Regions.png",
 		"face_prefix": "T_SignalMystic_FaceMask_",
-		"weapon": "signal_revolver",
+		"default_weapon": "plasma_revolver",
+		"weapon_fits": {
+			"plasma_revolver": "signal_revolver",
+			"coach_shotgun": "signal_shotgun",
+		},
 		# holds every guard and hit pose with either weapon: radius, and centre with +Z forward
 		"guard_bubble_radius": 1.6,
 		"guard_bubble_center": Vector3(0.0, 1.25, 0.15),
@@ -82,27 +86,33 @@ func _build(spec: Dictionary) -> void:
 
 	_anim = scene.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	_anim.animation_finished.connect(_on_clip_finished)
-	equip_weapon(String(spec["weapon"]))
+	equip_weapon(String(spec["default_weapon"]))
 	# After equipping, so the weapon has already followed the hand when the pump is placed
 	DrifterEquipment.find_skeleton(scene).skeleton_updated.connect(
 		func() -> void: DrifterEquipment.sync_pump_forend(_scene)
 	)
 
 
-## Swap the held weapon (a DrifterEquipment.STARTER_WEAPONS id sized for this model) and the
-## clips that go with it. The current clip restarts as the resting loop.
+## Swap the held weapon and the clips that go with it. The current clip restarts as the resting
+## loop. A weapon with no fit for this body is refused, and it keeps the one it has.
 func equip_weapon(weapon_id: String) -> void:
 	if _defeated or weapon_id == _weapon_id:
 		return
-	var weapon := DrifterEquipment.equip_by_id(_scene, weapon_id)
-	if weapon == null:
+	if not _spec["weapon_fits"].has(weapon_id):
+		push_warning("DrifterModel: no '%s' made for this body, keeping '%s'" % [weapon_id, _weapon_id])
 		return
+	var fitted: String = _spec["weapon_fits"][weapon_id]
+	var weapon := DrifterEquipment.equip_by_id(_scene, fitted)
 	_weapon_id = weapon_id
-	_clip_prefix = String(DrifterEquipment.STARTER_WEAPONS[weapon_id].get("clip_prefix", ""))
+	_clip_prefix = String(DrifterEquipment.STARTER_WEAPONS[fitted].get("clip_prefix", ""))
 	_weapon_materials.clear()
 	for mesh: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false):
 		_weapon_materials.append(mesh.get_active_material(0) as ShaderMaterial)
 	_play(_resting_clip())
+
+
+func get_weapon_id() -> String:
+	return _weapon_id
 
 
 func get_guard_bubble_radius() -> float:

@@ -5,7 +5,7 @@ extends GutTest
 const MODEL := "res://assets/characters/signal_mystic/signal_mystic.glb"
 const LOOPS := ["guard", "idle"]
 const ONE_SHOTS := ["attack", "defeat", "hit", "skill"]
-const WEAPONS := {"signal_revolver": "", "signal_shotgun": "shotgun_"}  # weapon: clip prefix
+const WEAPONS := {"plasma_revolver": "", "coach_shotgun": "shotgun_"}  # weapon: clip prefix
 const SOCKETS := ["Socket_LeftHand", "Socket_RightHand", "Socket_Head", "Socket_Back"]
 
 
@@ -19,11 +19,11 @@ func _mesh(model: Node) -> MeshInstance3D:
 	return model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 
 
-func _actor(id := "drifter_syl") -> DrifterActor3D:
+func _actor(id := "drifter_syl", extra := {}) -> DrifterActor3D:
 	var actor := DrifterActor3D.new()
 	add_child_autofree(actor)
 	actor.setup(
-		{"id": id, "species": "vexari", "faction": "player", "slot_index": 2},
+		{"id": id, "species": "vexari", "faction": "player", "slot_index": 2}.merged(extra),
 		DrifterRoster.get_palette_for(id, 0), Vector3(-4.0, 0.0, 2.0)
 	)
 	return actor
@@ -156,7 +156,7 @@ func test_guard_bubble_holds_the_whole_mystic_and_weapon() -> void:
 
 func test_shotgun_is_held_with_both_hands_in_every_clip() -> void:
 	var model := _actor().get_model()
-	model.equip_weapon("signal_shotgun")
+	model.equip_weapon("coach_shotgun")
 	var gun := DrifterEquipment.get_equipped(model)
 	assert_eq(model.current_clip(), &"idle")
 	var skel := DrifterEquipment.find_skeleton(model)
@@ -180,21 +180,47 @@ func test_shotgun_is_held_with_both_hands_in_every_clip() -> void:
 	assert_gt(most_racked, 0.95, "the pump is racked all the way")
 
 
+func test_equipment_decides_the_weapon() -> void:
+	assert_eq(_actor().get_model().get_weapon_id(), "plasma_revolver", "Syl's starting weapon")
+	var actor := _actor("drifter_syl", {"equipment": {"weapon": "coach_shotgun"}})
+	var model := actor.get_model()
+	assert_eq(model.get_weapon_id(), "coach_shotgun", "the combatant's own equipment wins")
+	assert_not_null(DrifterEquipment.get_equipped(model).find_child("WP_SignalShotgun", true, false), "in the Mystic's size")
+	actor.set_equipment({"weapon": "plasma_revolver"})
+	assert_eq(model.get_weapon_id(), "plasma_revolver", "changes live")
+	actor.set_equipment({"weapon": "not_made_yet"})
+	assert_eq(model.get_weapon_id(), "plasma_revolver", "an unfitted weapon is refused")
+	assert_engine_error("no 'not_made_yet' made for this body")
+	_actor("drifter_krix").set_equipment({"weapon": "plasma_revolver"})  # placeholder body: no effect
+
+
+func test_roster_equipment_merges_by_slot() -> void:
+	for c in DrifterRoster.create_default_combatants():
+		var weapon := String(DrifterRoster.get_equipment(c).get("weapon", ""))
+		if c["faction"] == "player":
+			assert_true(DrifterEquipment.STARTER_WEAPONS.has(weapon), "%s starts armed" % c["id"])
+		else:
+			assert_eq(weapon, "", "outlaws have none")
+	var got := DrifterRoster.get_equipment({"id": "drifter_vega", "equipment": {"trinket": "x"}})
+	assert_eq(got, {"weapon": "plasma_revolver", "trinket": "x"}, "other slots keep the starting weapon")
+	assert_eq(DrifterRoster.STARTING_EQUIPMENT["drifter_vega"].size(), 1, "the defaults are not modified")
+
+
 func test_swapping_weapons_swaps_clips_and_aim() -> void:
 	var actor := _actor()
 	var model := actor.get_model()
 	var anim := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	model.equip_weapon("signal_shotgun")
+	model.equip_weapon("coach_shotgun")
 	actor.play_attack_lunge()
 	assert_eq(anim.assigned_animation, "shotgun_attack")
 	assert_eq(model.crt_face.face, &"angry")
 	await wait_seconds(0.46)
 	var aim := DrifterEquipment.get_barrel_world_direction(model)
 	assert_gt(aim.x, 0.95, "shotgun points across the arena (got %s)" % aim)
-	model.equip_weapon("signal_revolver")
+	model.equip_weapon("plasma_revolver")
 	assert_eq(anim.assigned_animation, "idle", "back to the one-handed clips")
 	var gun := DrifterEquipment.get_equipped(model)
-	model.equip_weapon("signal_revolver")
+	model.equip_weapon("plasma_revolver")
 	assert_eq(DrifterEquipment.get_equipped(model), gun, "equipping the held weapon changes nothing")
 
 

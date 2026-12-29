@@ -232,5 +232,8 @@ good review render.
 - **Two-handed clips**: pose the gun, not the arms (`mystic/anims/shotgun.py`); IK brings both
   hands to it and the build fails if one can't reach or a wrist bends past 60°. A two-handed
   weapon needs a full clip set, named by its `clip_prefix` in `DrifterEquipment.STARTER_WEAPONS`.
+- **Equipment picks the weapon**: a combatant's `equipment.weapon` (or
+  `DrifterRoster.STARTING_EQUIPMENT`) names a generic weapon. List each one a body can hold, with
+  the model made for its hands, in that body's `weapon_fits` in `DrifterModel.MODELS`.
 - **Review renders** (optional): an Eevee turntable, 360° over 240 frames at 30 fps, with the
   camera fixed. Approve Eevee previews before any Cycles render.

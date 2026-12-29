@@ -58,6 +58,7 @@ func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
 	if DrifterRoster.CHARACTER_MODELS.has(combatant_id):
 		_model = DrifterModel.create(DrifterRoster.CHARACTER_MODELS[combatant_id])
 		_rig_root.add_child(_model)
+		set_equipment(DrifterRoster.get_equipment(data))
 		_model.desync(float(int(data["slot_index"])) * 0.6)
 	else:
 		_shader_mat = ShaderMaterial.new()
@@ -80,6 +81,13 @@ func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
 
 func get_model() -> DrifterModel:
 	return _model
+
+
+## Show the equipment a Drifter has on ({"weapon": weapon id}); call again when it changes.
+## Placeholder bodies have their weapon modelled in, so only rigged models change.
+func set_equipment(equipment: Dictionary) -> void:
+	if _model != null and equipment.has("weapon"):
+		_model.equip_weapon(String(equipment["weapon"]))
 
 
 func apply_palette(palette: Dictionary) -> void:

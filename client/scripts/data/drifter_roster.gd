@@ -10,6 +10,14 @@ const CHARACTER_MODELS := {
 	"drifter_syl": "signal_mystic",
 }
 
+## What each Drifter starts with, by slot. A combatant's own "equipment" replaces this slot by
+## slot; see get_equipment(). Weapons are DrifterEquipment.STARTER_WEAPONS ids.
+const STARTING_EQUIPMENT := {
+	"drifter_vega": {"weapon": "plasma_revolver"},
+	"drifter_krix": {"weapon": "coach_shotgun"},
+	"drifter_syl": {"weapon": "plasma_revolver"},
+}
+
 const PALETTE_PRESETS := [
 	{
 		"name": "Sunset Neon",
@@ -111,6 +119,14 @@ static func get_palette_for(combatant_id: String, preset_index: int) -> Dictiona
 
 static func get_preset_name(preset_index: int) -> String:
 	return String(PALETTE_PRESETS[preset_index % PALETTE_PRESETS.size()]["name"])
+
+
+## The equipment a combatant has on: its own "equipment" (from a save or the server) over what the
+## Drifter starts with. Empty for combatants with neither, such as outlaws.
+static func get_equipment(combatant: Dictionary) -> Dictionary:
+	var equipment: Dictionary = STARTING_EQUIPMENT.get(String(combatant["id"]), {}).duplicate()
+	equipment.merge(combatant.get("equipment", {}), true)
+	return equipment
 
 
 static func create_default_combatants() -> Array[Dictionary]:
