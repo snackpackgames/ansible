@@ -14,7 +14,8 @@ import bpy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
-CLIPS = ("idle", "attack", "skill", "guard", "hit", "defeat")
+ONE_HANDED = ("idle", "attack", "skill", "guard", "hit", "defeat")
+CLIPS = ONE_HANDED + tuple(f"shotgun_{c}" for c in ONE_HANDED)
 
 
 def main():
@@ -29,12 +30,18 @@ def main():
         rig_signal_mystic.rig()
     import mystic_anim
     mystic_anim.VIDEO = "--video" in args
+    import shotgun
     rig_ob, _ = mystic_anim.ac.get_rig_and_meshes()
-    gun, unmount = mystic_anim.mount_weapon(rig_ob)
-    grip_ok = mystic_anim.audit_grip(rig_ob, gun)
-    unmount()
-    failed = [] if grip_ok else ["grip"]
-    failed += [c for c in only or CLIPS if not importlib.import_module(c).build()]
+    failed = []
+    for weapon, ready, clips in (
+            ("signal_revolver", mystic_anim.READY, {c: importlib.import_module(c).build for c in ONE_HANDED}),
+            ("signal_shotgun", shotgun.LOW_READY, shotgun.CLIPS)):
+        mystic_anim.use_weapon(weapon)
+        parts, unmount = mystic_anim.mount_weapon(rig_ob)
+        if not mystic_anim.audit_grip(rig_ob, parts, ready):
+            failed.append(f"{weapon} grip")
+        unmount()
+        failed += [c for c, build in clips.items() if c in (only or CLIPS) and not build()]
     if failed:
         sys.exit(f"build_all: audit failed: {failed}")
     if "--no-save" not in args:

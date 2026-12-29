@@ -5,6 +5,7 @@ extends GutTest
 const MODEL := "res://assets/characters/signal_mystic/signal_mystic.glb"
 const LOOPS := ["guard", "idle"]
 const ONE_SHOTS := ["attack", "defeat", "hit", "skill"]
+const WEAPONS := {"signal_revolver": "", "signal_shotgun": "shotgun_"}  # weapon: clip prefix
 const SOCKETS := ["Socket_LeftHand", "Socket_RightHand", "Socket_Head", "Socket_Back"]
 
 
@@ -71,10 +72,12 @@ func test_sockets_exist_and_carry_no_weight() -> void:
 
 func test_clips_import_with_loop_modes() -> void:
 	var anim := _glb().find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	for clip in LOOPS + ONE_SHOTS:
-		assert_true(anim.has_animation(clip), "clip %s" % clip)
-		var expected := Animation.LOOP_LINEAR if clip in LOOPS else Animation.LOOP_NONE
-		assert_eq(anim.get_animation(clip).loop_mode, expected, "%s loop mode" % clip)
+	for prefix: String in WEAPONS.values():
+		for clip in LOOPS + ONE_SHOTS:
+			var full: String = prefix + clip
+			assert_true(anim.has_animation(full), "clip %s" % full)
+			var expected := Animation.LOOP_LINEAR if clip in LOOPS else Animation.LOOP_NONE
+			assert_eq(anim.get_animation(full).loop_mode, expected, "%s loop mode" % full)
 
 
 func test_sidearm_is_sized_for_the_hand_and_reaches_the_grip() -> void:
@@ -96,6 +99,103 @@ func test_sidearm_is_sized_for_the_hand_and_reaches_the_grip() -> void:
 				var off := grip.affine_inverse() * joint
 				var dist := Vector2(off.x, off.z).length()
 				assert_between(dist, 0.07, 0.11, "%s: %s finger stays on the handle" % [clip, finger])
+
+
+## Every vertex of the body and weapon in `clip`, in the actor's space.
+func _posed_points(actor: DrifterActor3D, clip: String) -> PackedVector3Array:
+	var model := actor.get_model()
+	var skel := DrifterEquipment.find_skeleton(model)
+	var anim := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	var attach := DrifterEquipment.get_attachment(model, DrifterEquipment.SOCKET_RIGHT_HAND)
+	var out := PackedVector3Array()
+	anim.play(clip, 0.0)
+	for step in 5:
+		anim.seek(anim.get_animation(clip).length * step / 4.0, true)
+		skel.force_update_all_bone_transforms()
+		attach.on_skeleton_update()
+		for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			var binds: Array[Transform3D] = []
+			for b in (mi.skin.get_bind_count() if mi.skin != null else 0):
+				var bone := skel.find_bone(mi.skin.get_bind_name(b))
+				binds.append(skel.global_transform * skel.get_bone_global_pose(bone) * mi.skin.get_bind_pose(b))
+			for s in mi.mesh.get_surface_count():
+				var arrays := mi.mesh.surface_get_arrays(s)
+				var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				for v in verts.size():
+					var p := Vector3.ZERO
+					if binds.is_empty():
+						p = mi.global_transform * verts[v]
+					else:
+						for k in 4:
+							p += (binds[arrays[Mesh.ARRAY_BONES][v * 4 + k]] * verts[v]) * arrays[Mesh.ARRAY_WEIGHTS][v * 4 + k]
+					out.append(actor.to_local(p))
+	return out
+
+
+func test_guard_bubble_holds_the_whole_mystic_and_weapon() -> void:
+	var actor := _actor()
+	for weapon: String in WEAPONS:
+		actor.get_model().equip_weapon(weapon)
+		actor.set_guarding(true)
+		var dome := actor._guard_dome
+		var faces := dome.mesh.get_faces()
+		for clip: String in ["guard", "hit"]:
+			var points := _posed_points(actor, WEAPONS[weapon] + clip)
+			var outside := -INF  # how far the worst vertex is past the bubble's flat facets
+			for f in range(0, faces.size(), 3):
+				var n := (faces[f + 1] - faces[f]).cross(faces[f + 2] - faces[f])
+				if n.length() < 1e-6:
+					continue
+				n = n.normalized() * signf(n.dot(faces[f]))
+				var d := n.dot(faces[f] + dome.position)
+				for p in points:
+					outside = maxf(outside, n.dot(p) - d)
+			gut.p("%s %s: %.3f m inside the bubble" % [weapon, clip, -outside])
+			assert_lt(outside, 0.0, "%s %s fits inside the bubble" % [weapon, clip])
+
+
+func test_shotgun_is_held_with_both_hands_in_every_clip() -> void:
+	var model := _actor().get_model()
+	model.equip_weapon("signal_shotgun")
+	var gun := DrifterEquipment.get_equipped(model)
+	assert_eq(model.current_clip(), &"idle")
+	var skel := DrifterEquipment.find_skeleton(model)
+	var attach := DrifterEquipment.get_attachment(model, DrifterEquipment.SOCKET_RIGHT_HAND)
+	var anim := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	var forend := DrifterEquipment.get_forend_node(gun)
+	var left := skel.find_bone(DrifterEquipment.SOCKET_LEFT_HAND)
+	var most_racked := 0.0
+	for clip in LOOPS + ONE_SHOTS:
+		anim.play("shotgun_" + clip, 0.0)
+		var frames := int(anim.get_animation("shotgun_" + clip).length * 24.0)
+		var worst := 0.0
+		for frame in frames + 1:
+			anim.seek(frame / 24.0, true)
+			skel.force_update_all_bone_transforms()
+			attach.on_skeleton_update()
+			most_racked = maxf(most_racked, DrifterEquipment.sync_pump_forend(model))
+			var hand := skel.global_transform * skel.get_bone_global_pose(left).origin
+			worst = maxf(worst, hand.distance_to(forend.global_position))
+		assert_lt(worst, 0.02, "%s: left hand stays on the pump (worst %.3f m)" % [clip, worst])
+	assert_gt(most_racked, 0.95, "the pump is racked all the way")
+
+
+func test_swapping_weapons_swaps_clips_and_aim() -> void:
+	var actor := _actor()
+	var model := actor.get_model()
+	var anim := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	model.equip_weapon("signal_shotgun")
+	actor.play_attack_lunge()
+	assert_eq(anim.assigned_animation, "shotgun_attack")
+	assert_eq(model.crt_face.face, &"angry")
+	await wait_seconds(0.46)
+	var aim := DrifterEquipment.get_barrel_world_direction(model)
+	assert_gt(aim.x, 0.95, "shotgun points across the arena (got %s)" % aim)
+	model.equip_weapon("signal_revolver")
+	assert_eq(anim.assigned_animation, "idle", "back to the one-handed clips")
+	var gun := DrifterEquipment.get_equipped(model)
+	model.equip_weapon("signal_revolver")
+	assert_eq(DrifterEquipment.get_equipped(model), gun, "equipping the held weapon changes nothing")
 
 
 func test_attack_aims_the_barrel_at_the_enemy() -> void:

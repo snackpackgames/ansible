@@ -259,6 +259,10 @@ func _build_ground_indicators() -> void:
 	_guard_dome.mesh = dome
 	_guard_dome.material_override = dome_mat
 	_guard_dome.position = Vector3(0.0, 1.1, 0.0)
+	if _model != null:
+		dome.radius = _model.get_guard_bubble_radius()
+		dome.height = dome.radius * 2.0
+		_guard_dome.position = _rig_root.basis * _model.get_guard_bubble_center()
 	_guard_dome.visible = false
 	add_child(_guard_dome)
 

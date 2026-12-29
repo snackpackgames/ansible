@@ -1,7 +1,8 @@
 class_name DrifterModel
 extends Node3D
 ## A rigged Drifter GLB with its CharacterPalette, battle clips, sidearm and (for Signal Mystic)
-## CRT face. The clips' hand poses are made for the "weapon" listed here.
+## CRT face. "weapon" is what it carries until equip_weapon() swaps it. A weapon with a
+## "clip_prefix" plays its own set of clips (shotgun_idle, shotgun_attack, ...).
 ##
 ##   var model := DrifterModel.create("signal_mystic")
 ##   add_child(model)
@@ -24,6 +25,9 @@ const MODELS := {
 		"region_map": "T_SignalMystic_Regions.png",
 		"face_prefix": "T_SignalMystic_FaceMask_",
 		"weapon": "signal_revolver",
+		# holds every guard and hit pose with either weapon: radius, and centre with +Z forward
+		"guard_bubble_radius": 1.6,
+		"guard_bubble_center": Vector3(0.0, 1.25, 0.15),
 		"faces": {
 			CLIP_IDLE: &"smile",
 			CLIP_ATTACK: &"angry",
@@ -48,6 +52,9 @@ var _materials: Array[ShaderMaterial] = []
 var _anim: AnimationPlayer
 var _scene: Node3D
 var _weapon_materials: Array[ShaderMaterial] = []
+var _clip: StringName
+var _clip_prefix := ""
+var _weapon_id := ""
 var _guarding := false
 var _defeated := false
 
@@ -73,13 +80,37 @@ func _build(spec: Dictionary) -> void:
 	_materials = _palette.apply(scene, load(dir + String(spec["region_map"])) as Texture2D)
 	crt_face = CrtFace.install(scene, CrtFace.load_faces(dir, String(spec["face_prefix"])), _palette)
 
-	var weapon := DrifterEquipment.equip_by_id(scene, String(spec["weapon"]))
-	for mesh: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false):
-		_weapon_materials.append(mesh.get_active_material(0) as ShaderMaterial)
-
 	_anim = scene.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	_anim.animation_finished.connect(_on_clip_finished)
-	_play(CLIP_IDLE)
+	equip_weapon(String(spec["weapon"]))
+	# After equipping, so the weapon has already followed the hand when the pump is placed
+	DrifterEquipment.find_skeleton(scene).skeleton_updated.connect(
+		func() -> void: DrifterEquipment.sync_pump_forend(_scene)
+	)
+
+
+## Swap the held weapon (a DrifterEquipment.STARTER_WEAPONS id sized for this model) and the
+## clips that go with it. The current clip restarts as the resting loop.
+func equip_weapon(weapon_id: String) -> void:
+	if _defeated or weapon_id == _weapon_id:
+		return
+	var weapon := DrifterEquipment.equip_by_id(_scene, weapon_id)
+	if weapon == null:
+		return
+	_weapon_id = weapon_id
+	_clip_prefix = String(DrifterEquipment.STARTER_WEAPONS[weapon_id].get("clip_prefix", ""))
+	_weapon_materials.clear()
+	for mesh: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false):
+		_weapon_materials.append(mesh.get_active_material(0) as ShaderMaterial)
+	_play(_resting_clip())
+
+
+func get_guard_bubble_radius() -> float:
+	return float(_spec["guard_bubble_radius"])
+
+
+func get_guard_bubble_center() -> Vector3:
+	return _spec["guard_bubble_center"]
 
 
 ## Recolour from a battle roster palette ({"primary", "accent", "skin", "emissive"}).
@@ -122,7 +153,7 @@ func set_defeated() -> void:
 
 
 func current_clip() -> StringName:
-	return _anim.assigned_animation
+	return _clip
 
 
 func get_muzzle_world_position() -> Vector3:
@@ -144,7 +175,9 @@ func _on_clip_finished(_clip: StringName) -> void:
 
 
 func _play(clip: StringName, restart := false) -> void:
-	if restart and _anim.assigned_animation == clip:
+	_clip = clip
+	var anim_name := StringName(_clip_prefix + clip)
+	if restart and _anim.assigned_animation == anim_name:
 		_anim.stop(true)
-	_anim.play(clip, BLEND_TIME)
+	_anim.play(anim_name, BLEND_TIME)
 	crt_face.change_to(_spec["faces"][clip])

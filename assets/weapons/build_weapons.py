@@ -5,6 +5,7 @@ Builds the canonical frontier weapons under assets/weapons/:
   1. plasma_revolver.blend  (1-handed Gunslinger sidearm, ~300 tris)
   2. coach_shotgun.blend    (2-handed Vanguard heavy pump scattergun, ~400 tris)
   3. signal_revolver.blend  (Signal Mystic's sidearm: the revolver sized for a 34 cm palm)
+  4. signal_shotgun.blend   (Signal Mystic's two-handed pump gun, with the revolver's handle)
 
 Conventions (assets/AGENTS.md):
   - Origin (0, 0, 0) at center of right-hand grip (drops onto Socket_RightHand)
@@ -131,6 +132,50 @@ P = {
         "front_sight": ((0.0, -0.545, 0.360), (0.020, 0.050, 0.040)),
         "top_rib": ((0.0, -0.395, 0.348), (0.038, 0.290, 0.022)),
         "side_rails": ((0.043, -0.405, 0.290), (0.014, 0.230, 0.034)),
+    },
+    # --- 4. Signal Shotgun (1.0m x 0.14m x 0.60m), Signal Mystic only ---
+    # Same handle, guard and trigger as the signal revolver, so the right hand grips both alike.
+    # No stock: his forearm and cuff fill the space behind the handle.
+    "signal_shotgun": {
+        "mesh_name": "WP_SignalShotgun",
+        "forend_mesh_name": "WP_SignalShotgun_Forend",
+        "blend": "signal_shotgun.blend",
+        "prefix": "T_SignalShotgun",
+        "palette_tres": "signal_shotgun_palette.tres",
+        "muzzle": (0.0, -0.900, 0.345),
+        "bore_r": 0.036,
+        "grip_sections": [
+            (-0.150, 0.030, 0.088, 0.096, 0.45),
+            (-0.090, 0.015, 0.080, 0.084, 0.45),
+            (0.000, 0.000, 0.080, 0.084, 0.45),
+            (0.095, -0.004, 0.080, 0.084, 0.45),
+            (0.215, -0.020, 0.084, 0.110, 0.40),
+        ],
+        "pommel_cap": (-0.158, 0.033, 0.098, 0.108, 0.024),
+        "receiver_sections": [
+            (0.070, 0.265, 0.080, 0.110, 0.30),
+            (0.020, 0.205, 0.104, 0.200, 0.26),
+            (-0.185, 0.205, 0.112, 0.200, 0.26),
+            (-0.212, 0.215, 0.100, 0.180, 0.28),
+        ],
+        "upper_barrel": (-0.200, -0.900, 0.345, 0.052, 6),
+        "lower_tube": (-0.200, -0.800, 0.240, 0.030, 6),
+        # the pump is as long as his left palm is wide
+        "forend_y": (-0.310, -0.690),
+        "forend_rest_center": (0.0, -0.500, 0.240),
+        "forend_slide_back": 0.085,
+        "forend_z": 0.240,
+        "forend_wh": (0.086, 0.084),
+        "forend_ribs": 5,
+        "muzzle_clamp": ((0.0, -0.800, 0.300), (0.116, 0.045, 0.176)),
+        "mid_band": ((0.0, -0.208, 0.310), (0.116, 0.026, 0.172)),
+        "front_sight": ((0.0, -0.870, 0.405), (0.022, 0.050, 0.040)),
+        "rear_sight": ((0.0, 0.000, 0.412), (0.060, 0.040, 0.026)),
+        "plasma_cores": ((0.056, -0.075, 0.322), (0.018, 0.170, 0.052)),
+        "barrel_rails": ((0.047, -0.500, 0.350), (0.016, 0.360, 0.032)),
+        "trigger_guard_front": ((0.0, -0.205, 0.168), (0.034, 0.020, 0.092)),
+        "trigger_guard_bot": ((0.0, -0.125, 0.128), (0.034, 0.180, 0.012)),
+        "trigger": ((0.0, -0.066, 0.178), (0.020, 0.022, 0.066), 20.0),
     },
     # --- 2. Frontier Coach Shotgun (0.94m x 0.11m x 0.25m) ---
     "coach_shotgun": {
@@ -283,13 +328,17 @@ def _build_revolver_bm(spec_key="plasma_revolver"):
     return bm
 
 
-def _build_shotgun_bm():
-    s = P["coach_shotgun"]
+def _build_shotgun_bm(spec_key="coach_shotgun"):
+    s = P[spec_key]
     bm = bmesh.new()
-    # Grip + shoulder stock + dark rubber recoil pad
+    # Grip, then either a shoulder stock with a dark rubber recoil pad or a brass pommel
     _closed_loft(bm, [_ring_xy(0.0, yc, z, w, d, ch) for z, yc, w, d, ch in s["grip_sections"]], MAT_GRIP)
-    _closed_loft(bm, [_ring_xz(0.0, y, zb, w, h, ch) for y, zb, w, h, ch in s["stock_sections"]], MAT_GRIP)
-    _box(bm, s["recoil_pad"][0], s["recoil_pad"][1], mat_idx=MAT_FIXED)
+    if "stock_sections" in s:
+        _closed_loft(bm, [_ring_xz(0.0, y, zb, w, h, ch) for y, zb, w, h, ch in s["stock_sections"]], MAT_GRIP)
+        _box(bm, s["recoil_pad"][0], s["recoil_pad"][1], mat_idx=MAT_FIXED)
+    else:
+        pz, py, pw, pd, ph = s["pommel_cap"]
+        _box(bm, (0.0, py, pz), (pw, pd, ph), rot_x_deg=-18.0, mat_idx=MAT_TRIM)
     # Heavy receiver
     _closed_loft(bm, [_ring_xz(0.0, y, zb, w, h, ch) for y, zb, w, h, ch in s["receiver_sections"]], MAT_BODY)
     # Over-under barrels
@@ -315,9 +364,9 @@ def _build_shotgun_bm():
     return bm
 
 
-def _build_shotgun_forend_bm():
+def _build_shotgun_forend_bm(spec_key="coach_shotgun"):
     """Corrugated sliding pump forend built in local space centered at (0, 0, 0)."""
-    s = P["coach_shotgun"]
+    s = P[spec_key]
     bm = bmesh.new()
     fy0, fy1 = s["forend_y"]
     cx, cy, cz = s["forend_rest_center"]
@@ -549,7 +598,7 @@ def _paint_weapon(obs, spec_key):
     m2 = mi == MAT_GRIP
     if m2.any():
         rgb[m2] = _pal("grip") * (0.82 + 0.34 * wood_grain[m2])[:, None] * shade[m2, None]
-        if spec_key == "coach_shotgun":
+        if "forend_y" in spec:
             # Darken grooves between pump forend ribs
             fy0, fy1 = spec["forend_y"]
             on_forend = m2 & (p[:, 1] < fy0 + 0.005) & (p[:, 1] > fy1 - 0.005)
@@ -736,6 +785,8 @@ WEAPONS = {  # spec key: arguments for build_one, top row of the preview first
     "coach_shotgun": dict(bm_fn=_build_shotgun_bm, ortho_scale=1.08, forend_bm_fn=_build_shotgun_forend_bm),
     "plasma_revolver": dict(bm_fn=_build_revolver_bm, ortho_scale=0.52),
     "signal_revolver": dict(bm_fn=lambda: _build_revolver_bm("signal_revolver"), ortho_scale=0.90),
+    "signal_shotgun": dict(bm_fn=lambda: _build_shotgun_bm("signal_shotgun"), ortho_scale=1.25,
+                           forend_bm_fn=lambda: _build_shotgun_forend_bm("signal_shotgun")),
 }
 
 

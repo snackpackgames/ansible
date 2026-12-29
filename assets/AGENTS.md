@@ -226,8 +226,11 @@ good review render.
   `MODELS` and map combatants to it in `DrifterRoster.CHARACTER_MODELS`.
 - **Weapons fit one hand size**: size the handle to the fist and put `Socket_*Hand` on the
   handle's axis, inside the curled fingers. Signal Mystic's palm is 34 cm wide against Y33-H4W's
-  13 cm, so it has its own `signal_revolver`; `coach_shotgun` and `plasma_revolver` don't fit it.
-  `mystic_anim.py` wraps the fingers around the handle, and `build_all.py` fails if a finger
-  misses it or the gun cuts through the body.
+  13 cm, so it has its own `signal_revolver` and `signal_shotgun`; `plasma_revolver` and
+  `coach_shotgun` don't fit it. `mystic_anim.py` wraps the fingers around the handle, and
+  `build_all.py` fails if a finger misses it or the gun cuts through the body.
+- **Two-handed clips**: pose the gun, not the arms (`mystic/anims/shotgun.py`); IK brings both
+  hands to it and the build fails if one can't reach or a wrist bends past 60°. A two-handed
+  weapon needs a full clip set, named by its `clip_prefix` in `DrifterEquipment.STARTER_WEAPONS`.
 - **Review renders** (optional): an Eevee turntable, 360° over 240 frames at 30 fps, with the
   camera fixed. Approve Eevee previews before any Cycles render.
