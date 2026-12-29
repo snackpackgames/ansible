@@ -536,7 +536,7 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 				var cname := String(engine.get_combatant(acting_id).get("name", acting_id))
 				_hud.set_dispatch("★ %s USES %s!" % [cname.to_upper(), sname.to_upper()])
 				if actor_node != null:
-					actor_node.play_attack_lunge()
+					actor_node.play_attack_lunge(int(ev["ap_spent"]) > 0)
 					_spawn_muzzle_flash(actor_node.get_muzzle_world_position(), Color(0.24, 0.96, 1.0) if actor_node.is_player else Color(1.0, 0.28, 0.35))
 				await get_tree().create_timer(0.55).timeout
 			"damage_dealt":

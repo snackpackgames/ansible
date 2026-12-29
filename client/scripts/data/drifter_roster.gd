@@ -4,6 +4,12 @@ extends RefCounted
 ## Canonical drifter & outlaw roster plus recolorable shader palette presets.
 ## Mirrors sim-core/src/battle.rs so offline and Nakama WASM battles stay aligned.
 
+## Combatants drawn with a rigged DrifterModel (combatant id -> DrifterModel.MODELS key).
+## Everyone else keeps DrifterActor3D's procedural placeholder body.
+const CHARACTER_MODELS := {
+	"drifter_syl": "signal_mystic",
+}
+
 const PALETTE_PRESETS := [
 	{
 		"name": "Sunset Neon",

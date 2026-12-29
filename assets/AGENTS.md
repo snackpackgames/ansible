@@ -216,5 +216,13 @@ good review render.
   toggle), keep armature root at `(0, 0, 0)` with rotation `0` and scale `1`, preserve
   zero-weight helper/socket bones for `BoneAttachment3D`, and once rigged also verify the
   bone count and animation list (playing every clip) after re-import.
+  Add `--join <Name>` for rigged characters: it merges the parts into one skinned mesh in the
+  GLB only (at most two surfaces, so two draw calls) and leaves the `.blend`'s parts separate.
+  Clips that loop also need `settings/loop_mode: 1` in the GLB's `.import` file.
+- **Worked example**: Signal Mystic. `mystic/joints.json` lists the left side and centre,
+  `mystic/rig_signal_mystic.py` mirrors it, sets the weights and runs the pose test, and
+  `mystic/anims/build_all.py` runs that plus every clip and saves only if all checks pass. In
+  battle, `client/scripts/visual/drifter_model.gd` wraps the GLB; add a character to its
+  `MODELS` and map combatants to it in `DrifterRoster.CHARACTER_MODELS`.
 - **Review renders** (optional): an Eevee turntable, 360° over 240 frames at 30 fps, with the
   camera fixed. Approve Eevee previews before any Cycles render.

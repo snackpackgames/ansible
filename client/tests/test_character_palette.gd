@@ -27,8 +27,11 @@ func _region_ids() -> Image:
 func _albedo_image() -> Image:
 	var model: Node = (load(MODEL) as PackedScene).instantiate()
 	var tex: Texture2D = null
-	for node in model.find_children("SM_Coat", "MeshInstance3D", true, false):
-		tex = ((node as MeshInstance3D).get_active_material(0) as BaseMaterial3D).albedo_texture
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := (node as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			if mesh.surface_get_material(i).resource_name == "M_SignalMystic":
+				tex = (mesh.surface_get_material(i) as BaseMaterial3D).albedo_texture
 	model.free()
 	return _image(tex)
 

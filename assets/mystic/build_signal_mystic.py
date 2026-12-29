@@ -6,6 +6,7 @@ Symmetric parts are modelled on +X and mirrored. Re-running rebuilds the
 "Model" collection from scratch, so tweak the numbers in P and run again.
 To keep hand edits on other parts, strip the final build() call and run
 build(only={"SM_Coat", ...}) to rebuild just the named objects in place.
+Rebuilt parts come back unrigged: run anims/build_all.py afterwards to rig and animate them.
 
 Run inside Blender: exec(open(path).read()).
 """
@@ -239,8 +240,8 @@ def collection(only=None):
         col = bpy.data.collections.new("Model")
         (root.children if root else bpy.context.scene.collection.children).link(col)
     for ob in list(col.objects):
-        if only is not None and ob.name not in only:
-            continue
+        if ob.type != "MESH" or (only is not None and ob.name not in only):
+            continue  # keep the armature: rig_signal_mystic.py rebuilds it
         data = ob.data
         bpy.data.objects.remove(ob)
         if data and data.users == 0:

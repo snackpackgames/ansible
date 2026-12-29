@@ -4,6 +4,8 @@ extends Node3D
 ## Procedural low-poly 3D character mesh builder & animator for Ansible Drifters and Outlaws.
 ## Uses vertex-color channels (R=primary, G=accent, B=skin/chitin, A=emissive) driven by
 ## res://shaders/drifter_recolor.gdshader so every model is live-recolorable on WebGL2.
+## Combatants listed in DrifterRoster.CHARACTER_MODELS use a rigged DrifterModel instead,
+## whose clips replace the procedural bob, lunge, recoil and death tilt.
 
 const RECOLOR_SHADER: Shader = preload("res://shaders/drifter_recolor.gdshader")
 
@@ -22,6 +24,7 @@ var is_alive: bool = true
 var _rig_root: Node3D
 var _mesh_instance: MeshInstance3D
 var _shader_mat: ShaderMaterial
+var _model: DrifterModel
 var _turn_ring: MeshInstance3D
 var _target_reticle: Node3D
 var _guard_dome: MeshInstance3D
@@ -52,16 +55,20 @@ func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
 	# Face across the arena (+X for players, -X for enemies)
 	_rig_root.rotation.y = PI * 0.5 if is_player else -PI * 0.5
 
-	_shader_mat = ShaderMaterial.new()
-	_shader_mat.shader = RECOLOR_SHADER
+	if DrifterRoster.CHARACTER_MODELS.has(combatant_id):
+		_model = DrifterModel.create(DrifterRoster.CHARACTER_MODELS[combatant_id])
+		_rig_root.add_child(_model)
+		_model.desync(float(int(data["slot_index"])) * 0.6)
+	else:
+		_shader_mat = ShaderMaterial.new()
+		_shader_mat.shader = RECOLOR_SHADER
+		_mesh_instance = MeshInstance3D.new()
+		_mesh_instance.name = "LowPolyBody"
+		_mesh_instance.mesh = _build_species_mesh(species, combatant_id)
+		_mesh_instance.material_override = _shader_mat
+		_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_rig_root.add_child(_mesh_instance)
 	apply_palette(palette)
-
-	_mesh_instance = MeshInstance3D.new()
-	_mesh_instance.name = "LowPolyBody"
-	_mesh_instance.mesh = _build_species_mesh(species, combatant_id)
-	_mesh_instance.material_override = _shader_mat
-	_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_rig_root.add_child(_mesh_instance)
 
 	_muzzle_point = Marker3D.new()
 	_muzzle_point.position = Vector3(0.0, 1.25, 0.78)
@@ -71,17 +78,33 @@ func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
 	_anim_time = float(int(data["slot_index"])) * 1.15
 
 
+func get_model() -> DrifterModel:
+	return _model
+
+
 func apply_palette(palette: Dictionary) -> void:
+	_set_feedback(&"rim_color", palette["emissive"])
+	if _model != null:
+		_model.apply_roster_palette(palette)
 	if _shader_mat == null:
 		return
 	_shader_mat.set_shader_parameter("primary_color", palette["primary"])
 	_shader_mat.set_shader_parameter("accent_color", palette["accent"])
 	_shader_mat.set_shader_parameter("skin_color", palette["skin"])
 	_shader_mat.set_shader_parameter("emissive_color", palette["emissive"])
-	_shader_mat.set_shader_parameter("rim_color", palette["emissive"])
+
+
+## Set a feedback uniform (hit_flash, rim_amount, ...) on whichever body this actor uses.
+func _set_feedback(param: StringName, value: Variant) -> void:
+	if _model != null:
+		_model.set_feedback(param, value)
+	elif _shader_mat != null:
+		_shader_mat.set_shader_parameter(param, value)
 
 
 func get_muzzle_world_position() -> Vector3:
+	if _model != null:
+		return _model.get_muzzle_world_position()
 	return _muzzle_point.global_position if _muzzle_point != null else global_position + Vector3(0.0, 1.3, 0.0)
 
 
@@ -93,8 +116,7 @@ func set_active_turn(active: bool) -> void:
 	_is_active_turn = active
 	if _turn_ring != null:
 		_turn_ring.visible = active and is_alive
-	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("rim_amount", 0.75 if active else 0.25)
+	_set_feedback(&"rim_amount", 0.75 if active else 0.25)
 
 
 func set_targeted(targeted: bool) -> void:
@@ -107,19 +129,27 @@ func set_guarding(guarding: bool) -> void:
 	_is_guarding = guarding
 	if _guard_dome != null:
 		_guard_dome.visible = guarding and is_alive
+	if _model != null:
+		_model.set_guarding(guarding)
 
 
-func play_attack_lunge() -> void:
+## `is_skill` picks the rigged model's skill clip over its basic attack.
+func play_attack_lunge(is_skill: bool = false) -> void:
+	if _model != null:
+		_model.play_action(DrifterModel.CLIP_SKILL if is_skill else DrifterModel.CLIP_ATTACK)
+		return
 	var dir := Vector3(1.0, 0.0, 0.0) if is_player else Vector3(-1.0, 0.0, 0.0)
 	_lunge_offset = dir * 1.15
 
 
 func play_hit_recoil(is_crit: bool = false) -> void:
 	_hit_flash_timer = 0.26 if is_crit else 0.16
+	_set_feedback(&"hit_flash_color", Color(1.0, 0.85, 0.25) if is_crit else Color(1.0, 0.92, 0.92))
+	if _model != null:
+		_model.play_action(DrifterModel.CLIP_HIT)
+		return
 	var back := Vector3(-1.0, 0.0, 0.0) if is_player else Vector3(1.0, 0.0, 0.0)
 	_recoil_offset = back * (0.75 if is_crit else 0.42) + Vector3(0.0, 0.14, 0.0)
-	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("hit_flash_color", Color(1.0, 0.85, 0.25) if is_crit else Color(1.0, 0.92, 0.92))
 
 
 func set_defeated() -> void:
@@ -127,6 +157,8 @@ func set_defeated() -> void:
 	set_active_turn(false)
 	set_targeted(false)
 	set_guarding(false)
+	if _model != null:
+		_model.set_defeated()
 
 
 func _process(delta: float) -> void:
@@ -134,13 +166,14 @@ func _process(delta: float) -> void:
 
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
-		if _shader_mat != null:
-			_shader_mat.set_shader_parameter("hit_flash", clampf(_hit_flash_timer / 0.18, 0.0, 1.0))
+		_set_feedback(&"hit_flash", clampf(_hit_flash_timer / 0.18, 0.0, 1.0))
 
 	_lunge_offset = _lunge_offset.lerp(Vector3.ZERO, clampf(delta * 7.0, 0.0, 1.0))
 	_recoil_offset = _recoil_offset.lerp(Vector3.ZERO, clampf(delta * 8.5, 0.0, 1.0))
 
-	if is_alive:
+	if _model != null:
+		global_position = home_position  # feet are planted; the clips do the moving
+	elif is_alive:
 		var bob := sin(_anim_time * 3.1) * 0.055
 		var sway := sin(_anim_time * 1.8) * 0.03
 		global_position = home_position + _lunge_offset + _recoil_offset + Vector3(0.0, bob, 0.0)
