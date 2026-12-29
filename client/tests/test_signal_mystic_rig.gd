@@ -77,10 +77,33 @@ func test_clips_import_with_loop_modes() -> void:
 		assert_eq(anim.get_animation(clip).loop_mode, expected, "%s loop mode" % clip)
 
 
-func test_weapon_mounts_on_hand_socket() -> void:
-	var model := _glb()
-	assert_not_null(DrifterEquipment.equip_by_id(model, "plasma_revolver"))
-	assert_not_null(DrifterEquipment.get_equipped(model))
+func test_sidearm_is_sized_for_the_hand_and_reaches_the_grip() -> void:
+	var model := _actor().get_model()
+	var gun := DrifterEquipment.get_equipped(model)
+	assert_not_null(gun, "armed without any extra call")
+	assert_not_null(gun.find_child("WP_SignalRevolver", true, false), "with the Mystic-sized revolver")
+	var skel := DrifterEquipment.find_skeleton(model)
+	var anim := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	for clip in LOOPS + ONE_SHOTS:
+		anim.play(clip)
+		for step in 5:
+			anim.seek(anim.get_animation(clip).length * step / 4.0, true)
+			skel.force_update_all_bone_transforms()
+			var grip := skel.get_bone_global_pose(skel.find_bone("Socket_RightHand"))
+			for finger in ["Middle", "Ring", "Little"]:
+				# distance from the handle's axis (socket Y) to the last finger joint
+				var joint := skel.get_bone_global_pose(skel.find_bone("Right%sDistal" % finger)).origin
+				var off := grip.affine_inverse() * joint
+				var dist := Vector2(off.x, off.z).length()
+				assert_between(dist, 0.07, 0.11, "%s: %s finger stays on the handle" % [clip, finger])
+
+
+func test_attack_aims_the_barrel_at_the_enemy() -> void:
+	var actor := _actor()
+	actor.play_attack_lunge()
+	await wait_seconds(0.52)
+	var aim := DrifterEquipment.get_barrel_world_direction(actor.get_model())
+	assert_gt(aim.x, 0.9, "barrel points across the arena (got %s)" % aim)
 
 
 func test_actor_uses_the_rig_only_for_mapped_combatants() -> void:

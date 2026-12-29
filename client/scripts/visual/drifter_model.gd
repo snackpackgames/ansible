@@ -1,6 +1,7 @@
 class_name DrifterModel
 extends Node3D
-## A rigged Drifter GLB with its CharacterPalette, battle clips and (for Signal Mystic) CRT face.
+## A rigged Drifter GLB with its CharacterPalette, battle clips, sidearm and (for Signal Mystic)
+## CRT face. The clips' hand poses are made for the "weapon" listed here.
 ##
 ##   var model := DrifterModel.create("signal_mystic")
 ##   add_child(model)
@@ -22,6 +23,7 @@ const MODELS := {
 		"palette": "signal_mystic_palette.tres",
 		"region_map": "T_SignalMystic_Regions.png",
 		"face_prefix": "T_SignalMystic_FaceMask_",
+		"weapon": "signal_revolver",
 		"faces": {
 			CLIP_IDLE: &"smile",
 			CLIP_ATTACK: &"angry",
@@ -44,7 +46,8 @@ var _spec: Dictionary
 var _palette: CharacterPalette
 var _materials: Array[ShaderMaterial] = []
 var _anim: AnimationPlayer
-var _muzzle: BoneAttachment3D
+var _scene: Node3D
+var _weapon_materials: Array[ShaderMaterial] = []
 var _guarding := false
 var _defeated := false
 
@@ -62,17 +65,17 @@ static func create(model_id: String) -> DrifterModel:
 func _build(spec: Dictionary) -> void:
 	_spec = spec
 	var dir := String(spec["dir"])
-	var scene := (load(dir + String(spec["scene"])) as PackedScene).instantiate()
+	var scene := (load(dir + String(spec["scene"])) as PackedScene).instantiate() as Node3D
+	_scene = scene
 	add_child(scene)
 	_palette = load(dir + String(spec["palette"])) as CharacterPalette
 	# Before the CRT face, which then takes over the screen surface
 	_materials = _palette.apply(scene, load(dir + String(spec["region_map"])) as Texture2D)
 	crt_face = CrtFace.install(scene, CrtFace.load_faces(dir, String(spec["face_prefix"])), _palette)
 
-	_muzzle = BoneAttachment3D.new()
-	_muzzle.name = "MuzzlePoint"
-	_muzzle.bone_name = DrifterEquipment.SOCKET_RIGHT_HAND
-	DrifterEquipment.find_skeleton(scene).add_child(_muzzle)
+	var weapon := DrifterEquipment.equip_by_id(scene, String(spec["weapon"]))
+	for mesh: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false):
+		_weapon_materials.append(mesh.get_active_material(0) as ShaderMaterial)
 
 	_anim = scene.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	_anim.animation_finished.connect(_on_clip_finished)
@@ -93,7 +96,7 @@ func apply_roster_palette(roster_palette: Dictionary) -> void:
 
 ## Battle feedback uniforms shared with drifter_recolor.gdshader (hit_flash, rim_amount, ...).
 func set_feedback(param: StringName, value: Variant) -> void:
-	for m in _materials:
+	for m in _materials + _weapon_materials:
 		m.set_shader_parameter(param, value)
 
 
@@ -123,7 +126,7 @@ func current_clip() -> StringName:
 
 
 func get_muzzle_world_position() -> Vector3:
-	return _muzzle.global_position
+	return DrifterEquipment.get_muzzle_world_position(_scene)
 
 
 ## Offset the resting loop so a line-up doesn't breathe in unison.

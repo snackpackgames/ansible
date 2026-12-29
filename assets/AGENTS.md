@@ -224,5 +224,10 @@ good review render.
   `mystic/anims/build_all.py` runs that plus every clip and saves only if all checks pass. In
   battle, `client/scripts/visual/drifter_model.gd` wraps the GLB; add a character to its
   `MODELS` and map combatants to it in `DrifterRoster.CHARACTER_MODELS`.
+- **Weapons fit one hand size**: size the handle to the fist and put `Socket_*Hand` on the
+  handle's axis, inside the curled fingers. Signal Mystic's palm is 34 cm wide against Y33-H4W's
+  13 cm, so it has its own `signal_revolver`; `coach_shotgun` and `plasma_revolver` don't fit it.
+  `mystic_anim.py` wraps the fingers around the handle, and `build_all.py` fails if a finger
+  misses it or the gun cuts through the body.
 - **Review renders** (optional): an Eevee turntable, 360° over 240 frames at 30 fps, with the
   camera fixed. Approve Eevee previews before any Cycles render.

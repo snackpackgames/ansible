@@ -37,6 +37,15 @@ const STARTER_WEAPONS := {
 		"shoot_clip": "shoot_revolver",
 		"two_handed": false,
 	},
+	# Sized for Signal Mystic's hands; other Drifters use plasma_revolver
+	"signal_revolver": {
+		"scene": "res://assets/weapons/signal_revolver/signal_revolver.glb",
+		"palette": "res://assets/weapons/signal_revolver/signal_revolver_palette.tres",
+		"region_map": "res://assets/weapons/signal_revolver/T_SignalRevolver_Regions.png",
+		"socket": SOCKET_RIGHT_HAND,
+		"shoot_clip": "attack",
+		"two_handed": false,
+	},
 	"coach_shotgun": {
 		"scene": "res://assets/weapons/coach_shotgun/coach_shotgun.glb",
 		"palette": "res://assets/weapons/coach_shotgun/coach_shotgun_palette.tres",

@@ -6,7 +6,7 @@ STAGGER = pose(
     hip=(0.0, 0.06, -0.07), hips=(-7.0, 0.0, 5.0), spine=(-6.0, 0.0, 3.0), chest=(-7.0, 0.0, 3.0),
     neck=(-6.0, 0.0, 0.0), head=(-18.0, 6.0, 10.0), coat_front=12.0, coat_back=2.0,
     l_arm=(-34.0, -24.0, 0.0), l_elbow=34.0, l_grip=0.1, l_index=0.1,
-    r_arm=(-28.0, 24.0, 0.0), r_elbow=30.0, r_grip=0.1, r_index=0.1,
+    r_arm=(-28.0, 24.0, 0.0), r_elbow=30.0,
 )
 # Kneeling: shins back, up on the toes, feet drawn in under the coat
 KNEES = dict(l_foot=(-0.07, 0.32, 0.20), l_pitch=62.0, r_foot=(0.07, 0.32, 0.20), r_pitch=62.0)

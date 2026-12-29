@@ -1,9 +1,10 @@
 """Ansible Starter Weapon Kit — PS1 low-poly weapons with 256x256 code-painted textures,
 lossless region maps, and CharacterPalette .tres resources.
 
-Builds two canonical frontier weapons under assets/weapons/:
+Builds the canonical frontier weapons under assets/weapons/:
   1. plasma_revolver.blend  (1-handed Gunslinger sidearm, ~300 tris)
   2. coach_shotgun.blend    (2-handed Vanguard heavy pump scattergun, ~400 tris)
+  3. signal_revolver.blend  (Signal Mystic's sidearm: the revolver sized for a 34 cm palm)
 
 Conventions (assets/AGENTS.md):
   - Origin (0, 0, 0) at center of right-hand grip (drops onto Socket_RightHand)
@@ -12,10 +13,12 @@ Conventions (assets/AGENTS.md):
   - 5 shared weapon palette regions (0: fixed, 1: body, 2: grip, 3: trim, 4: plasma)
 
 Run headless:
-  blender -b --python assets/weapons/build_weapons.py
+  blender -b --python assets/weapons/build_weapons.py [-- weapon ...]
+Named weapons are rebuilt alone and previewed in refs/<weapon>_preview.png.
 """
 import math
 import os
+import sys
 
 import bmesh
 import bpy
@@ -87,6 +90,47 @@ P = {
         "front_sight": ((0.0, -0.335, 0.162), (0.012, 0.034, 0.026)),
         "top_rib": ((0.0, -0.242, 0.156), (0.024, 0.195, 0.014)),
         "side_rails": ((0.027, -0.245, 0.114), (0.009, 0.155, 0.022)),  # mirrored +/-X
+    },
+    # --- 3. Signal Revolver (0.70m x 0.14m x 0.57m), Signal Mystic only ---
+    # Sized from the hand: three 8 cm fingers around the handle, the index in the guard, the
+    # frame above the thumb. mystic_anim.hold_weapon() curls the fingers around this handle.
+    "signal_revolver": {
+        "mesh_name": "WP_SignalRevolver",
+        "blend": "signal_revolver.blend",
+        "prefix": "T_SignalRevolver",
+        "palette_tres": "signal_revolver_palette.tres",
+        "muzzle": (0.0, -0.590, 0.292),
+        "bore_r": 0.030,
+        "flute": 48.0,
+        "grip_sections": [
+            (-0.150, 0.030, 0.088, 0.096, 0.45),
+            (-0.090, 0.015, 0.080, 0.084, 0.45),
+            (0.000, 0.000, 0.080, 0.084, 0.45),
+            (0.095, -0.004, 0.080, 0.084, 0.45),
+            (0.215, -0.020, 0.084, 0.110, 0.40),
+        ],
+        "pommel_cap": (-0.158, 0.033, 0.098, 0.108, 0.024),
+        "frame_sections": [
+            (0.055, 0.235, 0.084, 0.100, 0.30),
+            (0.020, 0.205, 0.104, 0.150, 0.28),
+            (-0.200, 0.205, 0.104, 0.150, 0.28),
+            (-0.245, 0.215, 0.092, 0.132, 0.30),
+        ],
+        "barrel_sections": [
+            (-0.240, 0.228, 0.090, 0.118, 0.32),
+            (-0.460, 0.237, 0.084, 0.106, 0.32),
+            (-0.575, 0.244, 0.078, 0.096, 0.34),
+            (-0.590, 0.255, 0.062, 0.074, 0.38),
+        ],
+        "cylinder": (0.005, -0.185, 0.290, 0.072, 6),
+        "cyl_caps": [(0.012, -0.006, 0.076), (-0.176, -0.196, 0.076)],
+        "hammer": ((0.0, 0.050, 0.342), (0.028, 0.066, 0.040), -36.0),
+        "trigger_guard_front": ((0.0, -0.205, 0.168), (0.034, 0.020, 0.092)),
+        "trigger_guard_bot": ((0.0, -0.125, 0.128), (0.034, 0.180, 0.012)),
+        "trigger": ((0.0, -0.066, 0.178), (0.020, 0.022, 0.066), 20.0),
+        "front_sight": ((0.0, -0.545, 0.360), (0.020, 0.050, 0.040)),
+        "top_rib": ((0.0, -0.395, 0.348), (0.038, 0.290, 0.022)),
+        "side_rails": ((0.043, -0.405, 0.290), (0.014, 0.230, 0.034)),
     },
     # --- 2. Frontier Coach Shotgun (0.94m x 0.11m x 0.25m) ---
     "coach_shotgun": {
@@ -205,8 +249,8 @@ def _cyl_y(bm, y0, y1, zc, r, segs=6, mat_idx=MAT_BODY, r1=None):
     _closed_loft(bm, rings, mat_idx)
 
 
-def _build_revolver_bm():
-    s = P["plasma_revolver"]
+def _build_revolver_bm(spec_key="plasma_revolver"):
+    s = P[spec_key]
     bm = bmesh.new()
     # Grip + brass pommel
     _closed_loft(bm, [_ring_xy(0.0, yc, z, w, d, ch) for z, yc, w, d, ch in s["grip_sections"]], MAT_GRIP)
@@ -498,7 +542,7 @@ def _paint_weapon(obs, spec_key):
         rgb[m1] = _pal("body") * (1.0 - wear[m1] * 0.45)[:, None] * shade[m1, None]
         # Dark recessed muzzle bore on front-most face (-Y normal at muzzle)
         mz = np.array(spec["muzzle"])
-        bore = m1 & (n[:, 1] < -0.85) & (p[:, 1] < mz[1] + 0.025) & (np.hypot(p[:, 0], p[:, 2] - mz[2]) < 0.018)
+        bore = m1 & (n[:, 1] < -0.85) & (p[:, 1] < mz[1] + 0.025) & (np.hypot(p[:, 0], p[:, 2] - mz[2]) < spec.get("bore_r", 0.018))
         rgb[bore] = _pal("dark") * 0.5
         reg[bore] = MAT_FIXED
     # 2: frontier worn wood/leather grip & stock
@@ -522,8 +566,8 @@ def _paint_weapon(obs, spec_key):
     if m4.any():
         glow = 0.85 + 0.30 * np.abs(n[m4, 0])
         # Fluted vertical dark ribs on revolver plasma cylinder
-        if spec_key == "plasma_revolver":
-            flute = (np.abs(np.sin(p[m4, 1] * 95.0)) > 0.22).astype(float)
+        if "cylinder" in spec:
+            flute = (np.abs(np.sin(p[m4, 1] * spec.get("flute", 95.0))) > 0.22).astype(float)
             glow = glow * (0.45 + 0.65 * flute)
         rgb[m4] = _pal("plasma") * glow[:, None]
         em[m4] = _pal("plasma") * glow[:, None]
@@ -688,15 +732,27 @@ def build_one(spec_key, bm_fn, ortho_scale, forend_bm_fn=None):
     return _render_weapon_tile(obs, None, ortho_scale)
 
 
+WEAPONS = {  # spec key: arguments for build_one, top row of the preview first
+    "coach_shotgun": dict(bm_fn=_build_shotgun_bm, ortho_scale=1.08, forend_bm_fn=_build_shotgun_forend_bm),
+    "plasma_revolver": dict(bm_fn=_build_revolver_bm, ortho_scale=0.52),
+    "signal_revolver": dict(bm_fn=lambda: _build_revolver_bm("signal_revolver"), ortho_scale=0.90),
+}
+
+
 def main():
-    row_rev = build_one("plasma_revolver", _build_revolver_bm, ortho_scale=0.52)
-    row_shg = build_one("coach_shotgun", _build_shotgun_bm, ortho_scale=1.08, forend_bm_fn=_build_shotgun_forend_bm)
-    hgap = np.full((6, row_rev.shape[1], 4), (0.85, 0.85, 0.85, 1.0), dtype=np.float32)
-    sheet = np.concatenate([row_shg, hgap, row_rev], axis=0)
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if set(only) - set(WEAPONS):
+        sys.exit(f"build_weapons: unknown weapon in {only}, pick from {list(WEAPONS)}")
+    rows = []
+    for key in only or WEAPONS:
+        row = build_one(key, **WEAPONS[key])
+        rows += [np.full((6, row.shape[1], 4), (0.85, 0.85, 0.85, 1.0), dtype=np.float32)] if rows else []
+        rows.append(row)
+    sheet = np.concatenate(rows, axis=0)
     H, W = sheet.shape[:2]
     out = bpy.data.images.new("_weapons_prev", W, H, alpha=False)
     out.pixels.foreach_set(sheet.ravel())
-    out_path = os.path.join(REFS_DIR, "weapons_preview.png")
+    out_path = os.path.join(REFS_DIR, f"{'_'.join(only) or 'weapons'}_preview.png")
     out.filepath_raw = out_path
     out.file_format = "PNG"
     out.save()

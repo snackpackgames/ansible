@@ -17,7 +17,7 @@
     "LeftLowerArm": [0.66, 0.06, 1.34],
     "LeftHand": [0.695, 0.01, 0.92],
     "LeftHandTip": [0.705, -0.02, 0.58],
-    "Socket_LeftHand": [0.665, -0.03, 0.565],
+    "Socket_LeftHand": [0.6045, 0.022, 0.573],
     "LeftUpperLeg": [0.27, 0.0, 0.92],
     "LeftLowerLeg": [0.27, -0.005, 0.56],
     "LeftFoot": [0.27, 0.05, 0.14],

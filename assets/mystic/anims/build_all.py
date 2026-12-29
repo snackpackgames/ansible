@@ -29,9 +29,14 @@ def main():
         rig_signal_mystic.rig()
     import mystic_anim
     mystic_anim.VIDEO = "--video" in args
-    failed = [c for c in only or CLIPS if not importlib.import_module(c).build()]
+    rig_ob, _ = mystic_anim.ac.get_rig_and_meshes()
+    gun, unmount = mystic_anim.mount_weapon(rig_ob)
+    grip_ok = mystic_anim.audit_grip(rig_ob, gun)
+    unmount()
+    failed = [] if grip_ok else ["grip"]
+    failed += [c for c in only or CLIPS if not importlib.import_module(c).build()]
     if failed:
-        sys.exit(f"build_all: clip audit failed: {failed}")
+        sys.exit(f"build_all: audit failed: {failed}")
     if "--no-save" not in args:
         bpy.ops.wm.save_mainfile()
     print("build_all: ok")
