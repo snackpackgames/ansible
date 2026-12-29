@@ -18,7 +18,7 @@ before the next rebuild. Characters get one folder each: the turnaround sheet,
   forward is `-Y` in Blender (exports to `-Z` in Godot with glTF `+Y Up`), and `+X` is the
   character's left (symmetric parts are modelled on `+X` and mirrored).
 - **Triangle budgets** (PS1 WebGL2/mobile defaults; override per asset in `P["tri_budget"]`):
-  hero characters 1,000–3,500 tris (Signal Mystic is ~3,000; crowd/LOD copy ≤ 800),
+  hero characters 1,000–3,500 tris (Signal Mystic is ~3,150; crowd/LOD copy ≤ 800),
   props/weapons 100–500 (hero props ≤ 1,000), buildings/ships 500–3,000, battle scene
   total ≤ 15,000.
 - **Session hygiene**: for multi-part assets, start a fresh agent session per major part
@@ -86,8 +86,9 @@ from the desktop app:
 
 Every joint where one skin bends (elbow, knee, shoulder, neck, creature limbs) needs **at least
 three rings**: one on the joint and one on each side, close enough to share the bend. One ring
-pinches the limb flat. Build them in before rigging, count them on the evaluated mesh, and cut
-them along the existing surface so the silhouette stays put (`cut_loop` in
+pinches the limb flat. Parts about as wide as the bones are long, like Signal Mystic's sleeves,
+need five. Build them in before rigging, count them on the evaluated mesh, and cut them along
+the existing surface so the silhouette stays put (`cut_loop` in
 `mystic/build_signal_mystic.py`). Exempt: rigid parts that turn on a hinge or drum (Y33-H4W's
 limbs), and finger joints, where one ring is enough at this size.
 

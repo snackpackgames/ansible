@@ -102,7 +102,9 @@ P = {
     "elbow": (0.66, 0.06, 1.34),
     "cuff": (0.69, 0.02, 0.96),
     "sleeve_r": (0.12, 0.24, 0.23, 0.21),  # inner, shoulder, elbow, cuff
-    "elbow_loops": 0.10,  # extra ring this far above and below the elbow, so it can bend (m)
+    # extra rings so the shoulder and elbow can bend (five each, counting the joint's own):
+    # fractions along inner-shoulder, shoulder-elbow and elbow-cuff
+    "sleeve_loops": [(0.35, 0.68), (0.13, 0.28, 0.70, 0.85), (0.17, 0.33)],
     "cuff_ring": (0.235, 0.905, 1.066),  # radius, bottom z, top z (chunky turn-back cuff)
     # open hands, rig rest pose (right hand at +X, palm toward the body, fingers down).
     # Each digit is one continuous tube with edge loops at knuckle + both joints.
@@ -655,6 +657,12 @@ def tube(bm, pts, radii, sides=6, ref=(0, 1, 0)):
     return rings
 
 
+def ring_normals(pts):
+    """Direction each of tube()'s rings faces: along the end segments, halfway round each bend."""
+    d = [(b - a).normalized() for a, b in zip(pts, pts[1:])]
+    return [d[0], *((a + b).normalized() for a, b in zip(d, d[1:])), d[-1]]
+
+
 def cut_loop(bm, point, normal):
     """Add an edge loop where a plane crosses the mesh, without changing its shape."""
     bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
@@ -749,11 +757,12 @@ def build(only=None):
 
     # --- sleeves + cuffs (mirrored) ---
     bm = bmesh.new()
-    tube(bm, [P["shoulder_inner"], P["shoulder"], P["elbow"], P["cuff"]], P["sleeve_r"], sides=6)
-    elbow = Vector(P["elbow"])
-    for end in (P["shoulder"], P["cuff"]):  # before the cuff ring is added, so it stays uncut
-        along = (Vector(end) - elbow).normalized()
-        cut_loop(bm, elbow + along * P["elbow_loops"], along)
+    path = [Vector(P[k]) for k in ("shoulder_inner", "shoulder", "elbow", "cuff")]
+    tube(bm, path, P["sleeve_r"], sides=6)
+    facing = ring_normals(path)
+    for i, cuts in enumerate(P["sleeve_loops"]):  # before the cuff ring, so it stays uncut
+        for t in cuts:  # tilted between the rings either side, so cuts never cross them
+            cut_loop(bm, path[i].lerp(path[i + 1], t), facing[i].lerp(facing[i + 1], t))
     cr, cz0, cz1 = P["cuff_ring"]
     cx, cy, _ = P["cuff"]
     tube(bm, [Vector((cx, cy, cz1)), Vector((cx, cy, cz0))], [cr, cr], sides=6)
