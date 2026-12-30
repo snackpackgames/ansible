@@ -11,7 +11,9 @@ Security properties:
   - The model has ZERO tools and cannot execute commands or call GitHub APIs.
   - The model can ONLY escalate PASS -> merge:high-risk, never downgrade a hard
     rule verdict.
-  - Any API, parse, or schema error fails closed to merge:high-risk (E0).
+  - Any API, parse, or schema error fails closed to merge:high-risk (E0), except
+    the monthly spending cap: that defers the PR (no label, comment, or status, so
+    it cannot auto-merge) and a later run retries it.
   - PR titles, bodies, comments, and diffs are untrusted data.
 
 Usage:
@@ -27,6 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from check_gemini_budget import SPEND_URL, is_spending_cap_error
 from pr_triage_rules import CLOSING_LINK, REPO_ROOT
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "snackpackgames/ansible")
@@ -93,6 +96,10 @@ Evaluate these 5 checks against the linked issue(s), referenced docs/plans, and 
 - J5 (Plan fidelity): If the linked issue references an architecture doc, ADR, resolution, or implementation plan under `documentation/` or `docs/`, the diff follows it faithfully without unexplained skips or contradictions.
 
 For each of J1-J5, provide `status` ("PASS" or "FAIL") and concise, concrete `evidence` citing file paths, symbols, or test names."""
+
+
+class SpendingCapError(RuntimeError):
+    """The Gemini project is over its monthly spending cap."""
 
 
 def gh_api(path, method="GET", fields=None, headers=None, allow_404=False):
@@ -203,8 +210,10 @@ def call_gemini_judge(prompt_text, api_key, model=DEFAULT_MODEL):
         with urllib.request.urlopen(req, timeout=120) as resp:
             raw = resp.read().decode("utf-8")
     except urllib.error.HTTPError as err:
-        err_body = err.read().decode("utf-8", errors="replace")[:300]
-        raise RuntimeError(f"Gemini HTTP {err.code}: {err_body}") from err
+        err_body = err.read().decode("utf-8", errors="replace")
+        if is_spending_cap_error(err.code, err_body):
+            raise SpendingCapError("Gemini monthly spending cap reached") from err
+        raise RuntimeError(f"Gemini HTTP {err.code}: {err_body[:300]}") from err
     except urllib.error.URLError as err:
         raise RuntimeError(f"Gemini network error: {err.reason}") from err
 
@@ -412,6 +421,18 @@ def process_entry(entry, repo, api_key, model, dry_run=False):
                 resp_json, usage = call_gemini_judge(prompt_text, api_key=api_key, model=model)
                 tokens = int(usage.get("totalTokenCount") or 0)
                 verdict, deciding_rule, deciding_reason, checks = evaluate_judgment_payload(resp_json)
+            except SpendingCapError as err:
+                # An E0 comment would be cached for this head SHA and never retried.
+                sync_labels(repo, number, current_labels, want_label=None, dry_run=dry_run)
+                return {
+                    "number": number,
+                    "head_sha": head_sha,
+                    "verdict": "DEFERRED",
+                    "rule": "CAP",
+                    "reason": f"{err}; will retry on a later run",
+                    "tokens": 0,
+                    "cached": False,
+                }
             except Exception as err:
                 verdict = "high-risk"
                 deciding_rule = "E0"
@@ -480,6 +501,13 @@ def main(argv):
     for entry in entries:
         res = process_entry(entry, repo=REPO, api_key=api_key, model=args.model, dry_run=args.dry_run)
         results.append(res)
+
+    deferred = [f"#{r['number']}" for r in results if r["verdict"] == "DEFERRED"]
+    if deferred:
+        print(
+            "::warning title=Gemini spending cap reached::"
+            f"Deferred triage of {', '.join(deferred)}. Raise the cap at {SPEND_URL} to resume sooner."
+        )
 
     lines = [
         "### PR Triage Summary",
