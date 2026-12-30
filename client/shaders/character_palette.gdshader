@@ -9,7 +9,8 @@ render_mode cull_back;
 // detail (grime tint) as an offset from the reference. A palette equal to the reference
 // reproduces the painted texture exactly. Region 0 is fixed (never recoloured).
 // region_override >= 0 skips the map and recolours the whole surface as one region (the
-// CRT screen). Colours arrive linear, set by CharacterPalette.
+// CRT screen). Colours are set in sRGB by CharacterPalette; source_color puts them in the
+// same space as the textures (Compatibility works in sRGB, Forward+ and Mobile in linear).
 //
 // Keep MAX_REGIONS in sync with CharacterPalette.MAX_REGIONS.
 const int MAX_REGIONS = 16;
@@ -26,10 +27,8 @@ uniform sampler2D trim_map : filter_linear, hint_default_white;
 uniform vec3 trim_widths = vec3(0.0);
 uniform int trim_outer = 0;
 uniform int trim_inner = 0;
-uniform vec4 trim_outer_paint : source_color = vec4(1.0);  // reference colours, as if painted
-uniform vec4 trim_inner_paint : source_color = vec4(1.0);
-uniform vec4 palette[16];
-uniform vec4 reference[16];
+uniform vec4 palette[16] : source_color;
+uniform vec4 reference[16] : source_color;
 
 uniform vec4 emission_tint : source_color = vec4(1.0);
 uniform float emission_energy = 1.0;
@@ -81,9 +80,8 @@ void fragment() {
 		vec2 dist = texture(trim_map, UV).rg;
 		float outer = within(trim_widths.x, dist.r);
 		float both = within(trim_widths.y, dist.r);
-		vec3 band = mix(recolor(trim_inner_paint.rgb, reference[trim_inner].rgb, palette[trim_inner].rgb),
-				recolor(trim_outer_paint.rgb, reference[trim_outer].rgb, palette[trim_outer].rgb), outer);
-		base = mix(base * mix(1.0, 0.12, within(trim_widths.z, dist.g)), band, both);
+		vec3 band = mix(palette[trim_inner].rgb, palette[trim_outer].rgb, outer);
+		base = mix(base * mix(1.0, 0.37, within(trim_widths.z, dist.g)), band, both);
 		glow = mix(glow, band * emission_tint.rgb * emission_energy, both);
 	}
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.6);

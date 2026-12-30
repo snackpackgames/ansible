@@ -56,7 +56,8 @@ func variant(overrides: Dictionary) -> CharacterPalette:
 	return p
 
 
-## CPU mirror of the shader's recolour for one texel (sRGB in and out), for previews/tests.
+## The shader's recolour for one texel (sRGB in and out), for the CRT face and tests. Works in
+## linear, so shaded texels differ slightly from the Compatibility renderer, which works in sRGB.
 func recolor(painted: Color, region: int) -> Color:
 	var p := _vec(painted.srgb_to_linear())
 	var ref := _vec(reference[region].srgb_to_linear())
@@ -101,26 +102,26 @@ func make_material(
 	if trim_map != null and not material_regions.has(source.resource_name):
 		m.set_shader_parameter("trim_map", trim_map)
 		m.set_shader_parameter("trim_widths", trim_widths)
-		for region: String in ["trim_outer", "trim_inner"]:
-			m.set_shader_parameter(region, index_of(region))
-			m.set_shader_parameter(region + "_paint", reference[index_of(region)])
+		m.set_shader_parameter("trim_outer", index_of("trim_outer"))
+		m.set_shader_parameter("trim_inner", index_of("trim_inner"))
 	update_material(m)
 	return m
 
 
 ## Push this palette's colours into a material made by apply()/make_material().
 func update_material(m: ShaderMaterial) -> void:
-	m.set_shader_parameter("palette", _linear(colors))
-	m.set_shader_parameter("reference", _linear(reference))
+	m.set_shader_parameter("palette", _padded(colors))
+	m.set_shader_parameter("reference", _padded(reference))
 
 
 func _vec(c: Color) -> Vector3:
 	return Vector3(c.r, c.g, c.b)
 
 
-func _linear(src: PackedColorArray) -> PackedColorArray:
+## One colour per shader slot, in sRGB: the shader's source_color hint does any conversion.
+func _padded(src: PackedColorArray) -> PackedColorArray:
 	var out := PackedColorArray()
 	out.resize(MAX_REGIONS)
 	for i in MAX_REGIONS:
-		out[i] = src[i].srgb_to_linear() if i < src.size() else Color.WHITE
+		out[i] = src[i] if i < src.size() else Color.WHITE
 	return out

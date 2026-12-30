@@ -303,6 +303,6 @@ func test_roster_palette_and_feedback_reach_the_model() -> void:
 		var colours := DrifterRoster.get_palette_for("drifter_syl", preset)
 		actor.apply_palette(colours)
 		var got: Color = body.get_shader_parameter("palette")[coat]
-		assert_true(got.is_equal_approx((colours["primary"] as Color).srgb_to_linear()), "coat follows preset %d" % preset)
+		assert_true(got.is_equal_approx(colours["primary"] as Color), "coat follows preset %d" % preset)
 	actor.set_active_turn(true)
 	assert_eq(body.get_shader_parameter("rim_amount"), 0.75)
