@@ -60,6 +60,46 @@ func test_four_role_sil_ofl_fonts_and_msdf_split() -> void:
 	assert_true(zilla_bold.fallbacks.has(dummy_fallback), "Dynamic UI fonts must accept registered fallback fonts")
 
 
+## Desktop hides a missing glyph by borrowing a system font; web builds show an empty box.
+func test_bundled_fonts_cover_every_character_the_ui_uses() -> void:
+	var chars := {}
+	_collect_non_ascii("res://scripts", chars)
+	_collect_non_ascii("res://scenes", chars)
+	_collect_non_ascii("res://localization", chars)
+	assert_true(chars.has("★"), "The scan should find the HUD's symbols")
+	var fonts := {"engine default": ThemeDB.fallback_font}
+	for role in [
+		"DisplayBanner", "HeaderSlab", "HeaderSlabSemiBold", "BodySans", "BodySansSemiBold", "BodySansBold",
+		"MonoTelemetry", "MonoTelemetryMedium", "MicroChrome", "CombatPopupMSDF",
+	]:
+		fonts[role] = AccessibilitySettings.get_role_font(role)
+	var symbols: Font = load(AccessibilitySettings.FONT_SYMBOLS_PATH)
+	for font_name in fonts:
+		var font: Font = fonts[font_name]
+		var missing := ""
+		for c: String in chars:
+			if not font.has_char(c.unicode_at(0)):
+				missing += "%s (U+%04X, %s) " % [c, c.unicode_at(0), chars[c]]
+		assert_eq(missing, "", "%s has no glyph for these; see scripts/build_symbol_font.py" % font_name)
+		# A line takes the height of its tallest font, so a taller symbol font would stretch the UI panels
+		assert_gt(font.get_ascent(100), symbols.get_ascent(100), "Symbols must not make %s lines taller" % font_name)
+		assert_gt(font.get_descent(100), symbols.get_descent(100), "Symbols must not make %s lines deeper" % font_name)
+
+
+func _collect_non_ascii(dir_path: String, into: Dictionary) -> void:
+	for sub in DirAccess.get_directories_at(dir_path):
+		_collect_non_ascii(dir_path.path_join(sub), into)
+	for file in DirAccess.get_files_at(dir_path):
+		if not file.get_extension() in ["gd", "tscn", "po"]:
+			continue
+		for line in FileAccess.get_file_as_string(dir_path.path_join(file)).split("\n"):
+			if line.strip_edges().begins_with("#"):
+				continue
+			for c in line:
+				if c.unicode_at(0) > 126:
+					into[c] = file
+
+
 func test_gettext_po_catalog_and_plurals() -> void:
 	TranslationServer.set_locale("en")
 	assert_eq(

@@ -15,6 +15,7 @@ const FONT_ZILLA_BOLD_PATH := "res://assets/fonts/ZillaSlab-Bold.ttf"
 const FONT_ATKINSON_VARIABLE_PATH := "res://assets/fonts/AtkinsonHyperlegibleNext-Variable.ttf"
 const FONT_MONO_MEDIUM_PATH := "res://assets/fonts/IBMPlexMono-Medium.ttf"
 const FONT_MONO_SEMIBOLD_PATH := "res://assets/fonts/IBMPlexMono-SemiBold.ttf"
+const FONT_SYMBOLS_PATH := "res://assets/fonts/AnsibleSymbols-Regular.ttf"
 
 # OpenType 'wght' axis tag (0x77676874 = 2003265652)
 const OPENTYPE_TAG_WGHT := 2003265652
@@ -165,6 +166,8 @@ func _load_font_stack() -> void:
 		_font_atkinson_bold = _make_weight_variation(_font_atkinson_base, 700)
 
 	_font_combat_popup_msdf = _build_combat_popup_msdf_font()
+	# Web builds have no system fonts, so symbols such as ★ and ◆ must come from a bundled one
+	register_fallback_font(load(FONT_SYMBOLS_PATH) as FontFile)
 
 
 func _make_weight_variation(base_font: FontFile, weight: int) -> FontVariation:
@@ -187,12 +190,16 @@ func _build_combat_popup_msdf_font() -> FontFile:
 	return msdf
 
 
-## Register a future CJK/Cyrillic fallback font across all dynamic 2D UI FontFiles.
+## Register a fallback font (symbols, or a future CJK/Cyrillic one) on every text font,
+## including the engine's default, which controls without our theme use.
 func register_fallback_font(fallback: Font) -> void:
 	if fallback == null or _fallback_fonts.has(fallback):
 		return
 	_fallback_fonts.append(fallback)
-	for f in [_font_zilla_semibold, _font_zilla_bold, _font_atkinson_base, _font_mono_medium, _font_mono_semibold]:
+	for f in [
+		_font_rye, _font_zilla_semibold, _font_zilla_bold, _font_atkinson_base,
+		_font_mono_medium, _font_mono_semibold, _font_combat_popup_msdf, ThemeDB.fallback_font,
+	]:
 		if f != null:
 			var arr: Array[Font] = f.fallbacks.duplicate()
 			if not arr.has(fallback):
