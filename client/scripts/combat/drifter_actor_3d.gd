@@ -24,6 +24,7 @@ var _mesh_instance: MeshInstance3D
 var _shader_mat: ShaderMaterial
 var _turn_ring: MeshInstance3D
 var _target_reticle: Node3D
+var _ground_lock_ring: MeshInstance3D
 var _guard_dome: MeshInstance3D
 var _muzzle_point: Marker3D
 
@@ -101,6 +102,14 @@ func set_targeted(targeted: bool) -> void:
 	_is_targeted = targeted
 	if _target_reticle != null:
 		_target_reticle.visible = targeted and is_alive
+		if targeted and is_alive and is_inside_tree():
+			_target_reticle.scale = Vector3(1.5, 1.5, 1.5)
+			var tw := create_tween()
+			tw.tween_property(_target_reticle, "scale", Vector3.ONE, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _ground_lock_ring != null:
+		_ground_lock_ring.visible = targeted and is_alive
+	if _shader_mat != null and is_alive:
+		_shader_mat.set_shader_parameter("rim_amount", 0.95 if targeted else (0.75 if _is_active_turn else 0.25))
 
 
 func set_guarding(guarding: bool) -> void:
@@ -127,6 +136,8 @@ func set_defeated() -> void:
 	set_active_turn(false)
 	set_targeted(false)
 	set_guarding(false)
+	if _ground_lock_ring != null:
+		_ground_lock_ring.visible = false
 
 
 func _process(delta: float) -> void:
@@ -188,7 +199,7 @@ func _build_ground_indicators() -> void:
 
 	var ret_mat := StandardMaterial3D.new()
 	ret_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ret_mat.albedo_color = Color(1.0, 0.72, 0.20)
+	ret_mat.albedo_color = Color(0.20, 0.96, 1.0)
 	var ret_ring := MeshInstance3D.new()
 	var r_mesh := TorusMesh.new()
 	r_mesh.inner_radius = 0.82
@@ -210,6 +221,23 @@ func _build_ground_indicators() -> void:
 		prong.position = Vector3(cos(a) * 0.98, sin(a) * 0.98, 0.0)
 		prong.rotation.z = a + PI * 0.5
 		_target_reticle.add_child(prong)
+
+	# Flat ground lock-on ring
+	var ground_ring := TorusMesh.new()
+	ground_ring.inner_radius = 0.95
+	ground_ring.outer_radius = 1.08
+	ground_ring.rings = 16
+	ground_ring.ring_segments = 8
+	var ground_mat := StandardMaterial3D.new()
+	ground_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ground_mat.albedo_color = Color(0.20, 0.96, 1.0, 0.85)
+	ground_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ground_lock_ring = MeshInstance3D.new()
+	_ground_lock_ring.mesh = ground_ring
+	_ground_lock_ring.material_override = ground_mat
+	_ground_lock_ring.position = Vector3(0.0, 0.04, 0.0)
+	_ground_lock_ring.visible = false
+	add_child(_ground_lock_ring)
 
 	# Translucent cyan holo-shield dome when Guarding
 	var dome := SphereMesh.new()

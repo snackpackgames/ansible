@@ -69,6 +69,26 @@ func get_living_by_faction(faction: String) -> Array[Dictionary]:
 	return out
 
 
+## Living combatants the active actor may aim this skill at.
+func get_valid_targets(skill: Dictionary) -> Array[Dictionary]:
+	var actor := get_combatant(get_active_combatant_id())
+	if actor.is_empty() or skill.is_empty():
+		return []
+	var own_side := String(actor["faction"])
+	match String(skill.get("target_mode", "single_enemy")):
+		"self_only":
+			return [actor]
+		"single_ally":
+			return get_living_by_faction(own_side)
+		"single_downed_ally":
+			var downed: Array[Dictionary] = []
+			for c in state["combatants"]:
+				if String(c["faction"]) == own_side and not bool(c["alive"]):
+					downed.append(c)
+			return downed
+	return get_living_by_faction("player" if own_side == "enemy" else "enemy")
+
+
 func get_upcoming_turn_ids(count: int = 6) -> Array[String]:
 	var order: Array = state.get("turn_order", [])
 	var out: Array[String] = []

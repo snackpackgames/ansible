@@ -39,9 +39,10 @@ P = {
     }
 }
 
-def report():
-    print(f"Cyber-Drifter Build Spec v1.0: height={P['height_m']}m, target tris={P['tri_budget']}")
-    print("Status: floating none, intersections none, height ok.")
+def build():
+    # Fail loudly until there is geometry to check: report() must measure a real build.
+    raise NotImplementedError("Cyber-Drifter has no geometry yet, only the numbers in P (#124)")
+
 
 if __name__ == "__main__":
-    report()
+    build()

@@ -102,3 +102,123 @@ msgstr "Guard"
 msgctxt "outpost_role"
 msgid "ROLE_DEFENDER"
 msgstr "Defender"
+
+msgid "COMBAT_NEXT_UP"
+msgstr "Next Up"
+
+msgid "COMBAT_SQUAD"
+msgstr "Squad"
+
+msgid "COMBAT_COMMAND"
+msgstr "Command Deck"
+
+msgid "COMBAT_PREV"
+msgstr "< Prev"
+
+msgid "COMBAT_NEXT"
+msgstr "Next >"
+
+msgid "COMBAT_NOT_ENOUGH_AP"
+msgstr "Not Enough AP"
+
+msgid "COMBAT_RIDE_AGAIN"
+msgstr "Ride Again (New Skirmish)"
+
+msgid "COMBAT_RETRY_CONNECTION"
+msgstr "Retry Connection"
+
+msgid "COMBAT_CONNECTION_REQUIRED"
+msgstr "Connection Required"
+
+msgid "COMBAT_ROUND"
+msgstr "Ansible · Round {round}"
+
+msgid "COMBAT_FREE"
+msgstr "Free"
+
+msgid "COMBAT_AP_COST"
+msgstr "{ap} AP"
+
+msgid "COMBAT_INSPECT_HP"
+msgstr "HP {hp}/{max}"
+
+msgid "COMBAT_INSPECT_SHIELD"
+msgstr "Holo-Shield {shield}"
+
+msgid "COMBAT_SALVAGE"
+msgstr "Salvage recovered: +{scrap} Scrap, +{holo} Holo-Data"
+
+msgid "COMBAT_NO_SERVER"
+msgstr "Unable to reach Ansible frontier servers."
+
+msgid "COMBAT_ATTACK"
+msgstr "Attack"
+
+msgid "COMBAT_SKILLS"
+msgstr "Skills"
+
+msgid "COMBAT_GUARD"
+msgstr "Guard"
+
+msgid "COMBAT_ITEM"
+msgstr "Item"
+
+msgid "COMBAT_FLEE"
+msgstr "Flee"
+
+msgid "COMBAT_SETTINGS"
+msgstr "Settings"
+
+msgid "COMBAT_ROW"
+msgstr "Row ⇅"
+
+msgid "COMBAT_ROW_FRONT"
+msgstr "◎ Front row"
+
+msgid "COMBAT_ROW_BACK"
+msgstr "◎ Back row"
+
+msgid "COMBAT_CAM_HIGH"
+msgstr "High camera"
+
+msgid "COMBAT_CAM_LEFT"
+msgstr "Turn camera left"
+
+msgid "COMBAT_CAM_RIGHT"
+msgstr "Turn camera right"
+
+msgid "COMBAT_CAM_RESET"
+msgstr "Reset camera"
+
+msgid "COMBAT_AIM_COUNT"
+msgstr "{count} targets"
+
+msgid "COMBAT_AIM_SPLASH"
+msgstr "splash hits {count} beside"
+
+msgid "COMBAT_AIM_RICOCHET"
+msgstr "{count} bounces · ~{odds}% each"
+
+msgid "COMBAT_AIM_BREAKABLE"
+msgstr "⚡ {count} breakable"
+
+msgid "COMBAT_AIM_WINDING"
+msgstr "⚠ {count} winding up"
+
+msgid "COMBAT_INTENT"
+msgstr "⚠ {skill} → {target}"
+
+msgid "COMBAT_INTENT_ALL"
+msgstr "All"
+
+msgid "COMBAT_INTENT_BREAK"
+msgstr "⚡ Break: {skill}"
+
+msgid "COMBAT_INTENT_UNSTOPPABLE"
+msgstr "⚠ Unstoppable: {skill}"
+
+msgid "COMBAT_THREAT_SINGLE"
+msgstr "⚠ Targeted"
+
+msgid "COMBAT_THREAT_ALL"
+msgstr "⚠ Area attack"

@@ -29,9 +29,10 @@ P = {
     ],
 }
 
-def report():
-    print("Indemnitor Prototype Build Report: height ok, floating none, intersections none.")
+def build():
+    # Fail loudly until there is geometry to check: report() must measure a real build.
+    raise NotImplementedError("Indemnitor has no geometry yet, only the numbers in P (#125)")
+
 
 if __name__ == "__main__":
-    print("Indemnitor prototype build script loaded.")
-    report()
+    build()
