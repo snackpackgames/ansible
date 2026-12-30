@@ -196,3 +196,17 @@ func test_custom_html5_shell_and_export_preset_contract() -> void:
 	assert_true(preset.contains('html/custom_html_shell="res://web/shell.html"'), "Web export must use custom HTML5 shell")
 	assert_true(preset.contains('html/experimental_virtual_keyboard=false'), "Avoid Godot experimental virtual keyboard")
 	assert_true(preset.contains('export_path="export/web/index.html"'), "Preserve index.html export basename")
+
+
+## The canvas follows the window, so real phones reach the Compact tier.
+func test_canvas_size_gives_each_device_its_tier() -> void:
+	var cases := [
+		[Vector2(2532, 1170), 3.0, Vector2i(844, 390), ResponsiveLayout.Tier.COMPACT],
+		[Vector2(1024, 600), 1.0, Vector2i(1024, 600), ResponsiveLayout.Tier.MEDIUM],
+		[Vector2(1280, 720), 1.0, Vector2i(1280, 720), ResponsiveLayout.Tier.WIDE],
+		[Vector2(3840, 2160), 2.0, Vector2i(1280, 720), ResponsiveLayout.Tier.WIDE],
+	]
+	for c in cases:
+		var base: Vector2i = ResponsiveLayout.content_scale_base(c[0], c[1])
+		assert_eq(base, c[2], str(c[0]))
+		assert_eq(ResponsiveLayout.classify_tier(base.x, base.y), c[3], str(c[0]))

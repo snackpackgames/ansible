@@ -161,6 +161,7 @@ class StarlightInkButton:
 	var is_cta: bool = true
 	var is_active: bool = false : set = set_active  ## the one recommended action per view
 	var press_tween: Tween = null
+	var press_cue := "revolver_tick"
 	var shader_material: ShaderMaterial
 	var _bg: ColorRect
 	var _hovered: bool = false
@@ -250,8 +251,8 @@ class StarlightInkButton:
 	func _on_pressed_action() -> void:
 		play_tactile_press()
 		var audio := get_node_or_null("/root/AudioManager")
-		if audio != null and audio.has_method("play_sfx"):
-			audio.play_sfx("ui_revolver_tick")
+		if audio != null and press_cue != "":
+			audio.play_sfx(press_cue)
 
 	func play_tactile_press() -> Tween:
 		## 0.06s shrink to 0.86 + darken -> 0.28s held plateau -> 0.22s cubic release (0.56s).
@@ -285,43 +286,46 @@ class StarlightInkSlidingPanel:
 
 	var is_open: bool = false
 	var slide_tween: Tween = null
-	var _rest_x: float = NAN
+	## Distance from rest. Moves the offsets, so the panel stays anchored when the window resizes.
+	var slide_px: float = 0.0 : set = set_slide_px
 
-	func _rest() -> float:
-		if is_nan(_rest_x):
-			_rest_x = position.x
-		return _rest_x
+	var _rest := Vector2.ZERO  ## left and right offsets while not slid
+
+	func set_slide_px(px: float) -> void:
+		if slide_px == 0.0:
+			_rest = Vector2(offset_left, offset_right)
+		slide_px = px
+		offset_left = _rest.x + px
+		offset_right = _rest.y + px
 
 	func slide_in(animated: bool = true) -> Tween:
 		is_open = true
 		visible = true
-		var rest := _rest()
 		if is_instance_valid(slide_tween):
 			slide_tween.kill()
 		if not animated or not is_inside_tree():
-			position.x = rest
+			slide_px = 0.0
 			modulate.a = 1.0
 			return null
 		slide_tween = create_tween().set_parallel(true)
 		if StarlightInkComponents.reduced_motion():
-			position.x = rest
+			slide_px = 0.0
 			slide_tween.tween_property(self, "modulate:a", 1.0, StarlightInkComponents.REDUCED_FADE_SEC).from(0.0)
 		else:
-			position.x = rest - StarlightInkComponents.PANEL_SLIDE_PX
+			slide_px = -StarlightInkComponents.PANEL_SLIDE_PX
 			modulate.a = 0.0
 			slide_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			slide_tween.tween_property(self, "position:x", rest, StarlightInkComponents.PANEL_IN_SEC)
+			slide_tween.tween_property(self, "slide_px", 0.0, StarlightInkComponents.PANEL_IN_SEC)
 			slide_tween.tween_property(self, "modulate:a", 1.0, StarlightInkComponents.PANEL_IN_SEC)
 		return slide_tween
 
 	func slide_out(animated: bool = true) -> Tween:
 		is_open = false
-		var rest := _rest()
 		if is_instance_valid(slide_tween):
 			slide_tween.kill()
 		if not animated or not is_inside_tree():
 			modulate.a = 0.0
-			position.x = rest
+			slide_px = 0.0
 			visible = false
 			return null
 		slide_tween = create_tween().set_parallel(true)
@@ -329,11 +333,11 @@ class StarlightInkSlidingPanel:
 			slide_tween.tween_property(self, "modulate:a", 0.0, StarlightInkComponents.REDUCED_FADE_SEC)
 		else:
 			slide_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			slide_tween.tween_property(self, "position:x", rest - StarlightInkComponents.PANEL_SLIDE_PX, StarlightInkComponents.PANEL_OUT_SEC)
+			slide_tween.tween_property(self, "slide_px", -StarlightInkComponents.PANEL_SLIDE_PX, StarlightInkComponents.PANEL_OUT_SEC)
 			slide_tween.tween_property(self, "modulate:a", 0.0, StarlightInkComponents.PANEL_OUT_SEC)
 		slide_tween.chain().tween_callback(func() -> void:
 			visible = false
-			position.x = rest
+			slide_px = 0.0
 		)
 		return slide_tween
 
@@ -1004,9 +1008,12 @@ class HoloShieldBar:
 		pulse_tween.tween_property(intent_label, "modulate:a", 1.0, PULSE_SEC * 0.5).set_trans(Tween.TRANS_SINE)
 
 
-## Reusable modal presenter enforcing max-1-modal depth and ≤ 88% SafeAreaFrame height cap with internal scrolling.
+## Reusable modal presenter enforcing max-1-modal depth and ≤ 88% SafeAreaFrame height cap with
+## internal scrolling. Hidden while empty, so its scrim neither dims nor blocks the screen behind it.
 class StarlightInkModalPresenter:
 	extends Control
+
+	const MAX_HEIGHT_RATIO := 0.88
 
 	signal modal_presented(modal: Control)
 	signal modal_closed(modal: Control)
@@ -1020,6 +1027,7 @@ class StarlightInkModalPresenter:
 		scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		scrim.color = Color(0, 0, 0, 0.7)
 		add_child(scrim)
+		visible = false
 
 	func present(modal: Control) -> void:
 		if is_instance_valid(current_modal):
@@ -1028,10 +1036,14 @@ class StarlightInkModalPresenter:
 		var scroll := ScrollContainer.new()
 		scroll.name = "ModalScroll"
 		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scroll.anchor_top = (1.0 - MAX_HEIGHT_RATIO) * 0.5
+		scroll.anchor_bottom = 1.0 - scroll.anchor_top
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		modal.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+		modal.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 		modal.reparent(scroll) if modal.get_parent() else scroll.add_child(modal)
 		add_child(scroll)
-		call_deferred("_apply_height_cap")
+		visible = true
 		modal_presented.emit(modal)
 
 	func close_current() -> void:
@@ -1043,14 +1055,8 @@ class StarlightInkModalPresenter:
 			if node_to_free.get_parent():
 				node_to_free.get_parent().remove_child(node_to_free)
 			node_to_free.queue_free()
+			visible = false
 			modal_closed.emit(m)
-
-	func _apply_height_cap() -> void:
-		if not is_instance_valid(current_modal):
-			return
-		var parent_h := size.y if size.y > 0 else 720.0
-		var max_h := parent_h * 0.88
-		current_modal.custom_minimum_size.y = minf(current_modal.custom_minimum_size.y, max_h)
 
 
 ## Fog-of-War Star Map Shell: interactive canvas, slim expedition bar, and 2-step POI Inspector drawer with PLOT JUMP CTA.
@@ -1087,7 +1093,7 @@ class StarlightInkStarMapShell:
 		plot_jump_btn.pressed.connect(func() -> void:
 			var audio := get_node_or_null("/root/AudioManager")
 			if audio != null and audio.has_method("play_sfx"):
-				audio.play_sfx("ui_warp_whoosh")
+				audio.play_sfx("warp_whoosh")
 			plot_jump_requested.emit(active_poi_id)
 		)
 		inspector_drawer.add_child(plot_jump_btn)
@@ -1096,7 +1102,7 @@ class StarlightInkStarMapShell:
 		active_poi_id = poi_id
 		var audio := get_node_or_null("/root/AudioManager")
 		if audio != null and audio.has_method("play_sfx"):
-			audio.play_sfx("ui_sonar_ping")
+			audio.play_sfx("sonar_ping")
 		poi_selected.emit(poi_id)
 
 
@@ -1138,7 +1144,7 @@ class StarlightInkNarrativeShell:
 			btn.pressed.connect(func() -> void:
 				var audio := get_node_or_null("/root/AudioManager")
 				if audio != null and audio.has_method("play_sfx"):
-					audio.play_sfx("ui_radio_chirp")
+					audio.play_sfx("radio_chirp")
 				choice_selected.emit(idx)
 			)
 			choices_container.add_child(btn)

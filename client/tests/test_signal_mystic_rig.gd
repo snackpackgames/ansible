@@ -306,3 +306,14 @@ func test_roster_palette_and_feedback_reach_the_model() -> void:
 		assert_true(got.is_equal_approx(colours["primary"] as Color), "coat follows preset %d" % preset)
 	actor.set_active_turn(true)
 	assert_eq(body.get_shader_parameter("rim_amount"), 0.75)
+
+
+func test_targeting_lights_up_the_mystic() -> void:
+	var actor := _actor()
+	var glow := func() -> float: return actor._model._materials[0].get_shader_parameter("rim_amount")
+	actor.set_targeted(true)
+	assert_true(actor._target_reticle.visible and actor._ground_lock_ring.visible)
+	assert_almost_eq(glow.call(), 0.95, 0.001)
+	actor.set_targeted(false)
+	assert_false(actor._target_reticle.visible or actor._ground_lock_ring.visible)
+	assert_almost_eq(glow.call(), 0.25, 0.001)
