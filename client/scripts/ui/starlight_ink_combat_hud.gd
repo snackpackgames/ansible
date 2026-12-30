@@ -1,15 +1,12 @@
 class_name StarlightInkCombatHUD
 extends CanvasLayer
 
-## Responsive Starlight Ink Scrim Combat HUD.
-## Features:
-## - Persistent Squad ledger (bottom-left) and Turn Queue (top-right / top ticker)
-## - Contextual sliding Interactive Command Panel (bottom-right) with 2-step AIM -> COMMIT targeting
-## - Compact vs Wide/Medium responsive layouts inside SafeAreaFrame
-## - Diegetic 3D targeting integration, touch swarm ergonomics (< Prev / Next > steppers),
-##   and hover / long-press (~350ms) inspect for enemy Pending Intent and status breakdowns
-## - Wired UI & Cylinder AP foley dispatched via AudioManager
-## - Mid-battle SettingsModal access and <= 88% height-capped battle end modal
+## Responsive Starlight Ink battle HUD.
+## - Always on screen: Squad ledger (bottom-left) and turn queue (top-right, or a top ticker on Compact)
+## - On the player's turn: a sliding command panel (bottom-right), used in two steps, AIM then COMMIT
+## - Enemy nameplates that can be tapped to target, and hovered or held (~350ms) to inspect
+## - Settings and battle-end modals
+## The controller turns keyboard, gamepad and mouse input into the request_*, step_* and select_* calls.
 
 signal skill_selected(skill_id: String)
 signal target_selected(target_id: String)
@@ -21,17 +18,24 @@ signal settings_opened()
 signal step_changed(step: int)
 
 enum Step {
-	MOVE_SELECT = 1, # Step 1: Pick a Move
-	TARGET_AIM = 2,  # Step 2: Aim Target
+	MOVE_SELECT = 1,
+	TARGET_AIM = 2,
 }
 
 const SIC := preload("res://scripts/ui/starlight_ink_components.gd")
+const SETTINGS_SCENE := "res://scenes/SettingsModal.tscn"
+const SKILL_SLOTS := 4
+const LONG_PRESS_SEC := 0.35
+const DIMMED := 0.35
+const UNAFFORDABLE := 0.55
 
 var _safe_area: SafeAreaFrame
 var _root: Control
 
-# Top bar & telemetry
+var _top_bar: HBoxContainer
+var _title_panel: Control
 var _round_label: Label
+var _debug_row: HBoxContainer
 var _net_badge: Label
 var _cam_badge: Label
 var _palette_btn: Button
@@ -39,113 +43,523 @@ var _settings_btn: Button
 var _dispatch_panel: Control
 var _dispatch_label: Label
 
-# Turn Queue (Wide/Medium vertical vs Compact horizontal ticker)
 var _turn_queue_panel: Control
 var _turn_queue_vbox: VBoxContainer
 var _turn_ticker_panel: Control
 var _turn_ticker_hbox: HBoxContainer
 
-# Squad ledger (Wide/Medium full cards vs Compact slim strip)
 var _squad_panel: Control
 var _squad_vbox: VBoxContainer
 var _squad_compact_strip: Control
 var _squad_compact_vbox: VBoxContainer
 var _squad_compact_expanded: bool = false
 
-# Contextual Command Panel (StarlightInkSlidingPanel)
-var _command_slider: Control # StarlightInkSlidingPanel
+var _command_slider: Control
 var _command_panel_content: Control
 var _wide_command_container: HBoxContainer
+var _wide_left: VBoxContainer
+var _wide_right: VBoxContainer
+var _wide_cta: HBoxContainer
 var _compact_command_container: VBoxContainer
+var _compact_header: HBoxContainer
+var _compact_scroll: ScrollContainer
+var _compact_steppers: HBoxContainer
+var _compact_cta: HBoxContainer
 
-# Command controls
 var _actor_name_label: Label
 var _actor_role_label: Label
-var _cylinder_gauge: Control # RevolverCylinderGauge
+var _cylinder_gauge: Control
 var _readout_label: Label
 var _aim_btn: Button
 var _commit_btn: Button
 var _back_btn: Button
 var _prev_target_btn: Button
 var _next_target_btn: Button
-
-# Skill buttons
 var _skill_buttons: Array[Button] = []
 var _command_rows_vbox: VBoxContainer
 
-# Modals & layers
-var _modal_presenter: Control # StarlightInkModalPresenter
+var _modal_presenter: Control
 var _enemy_plates_layer: Control
 var _inspect_popup: Control
 var _inspect_title: Label
 var _inspect_body: Label
 var _popups_layer: Control
-var _enemy_banner: Control
-var _enemy_banner_label: Label
+var _compact_dispatch: Control
+var _compact_dispatch_label: Label
 
-# State
 var _step: int = Step.MOVE_SELECT
-var _current_tier: int = 2 # Wide
+var _current_tier: int = ResponsiveLayout.Tier.WIDE
 var _current_skill_id: String = ""
 var _selected_target_id: String = ""
 var _input_unlocked: bool = false
-var _active_ap: int = 0
-var _last_ap: int = -1
-var _last_engine_ref: BattleEngine = null
+var _last_ap: Dictionary = {}  ## combatant id -> AP last shown
+var _engine: BattleEngine = null
 var _enemy_plates: Dictionary = {}
-var _long_press_timers: Dictionary = {}
-
-const COMPACT_TEXT_SCALE_CAP: float = 1.15
+var _held_plate_id: String = ""
 
 
 func _ready() -> void:
 	layer = 10
 	_build_ui()
-	_connect_responsive_and_settings()
-	_update_tier_layout()
+	ResponsiveLayout.tier_changed.connect(_on_tier_changed)
+	ResponsiveLayout.input_mode_changed.connect(_on_input_mode_changed)
+	SIC.connect_settings(_on_settings_changed)
+	_on_tier_changed(ResponsiveLayout.current_tier)
 
 
 func _exit_tree() -> void:
-	var responsive := get_node_or_null("/root/ResponsiveLayout")
-	if responsive != null:
-		if responsive.has_signal("tier_changed") and responsive.tier_changed.is_connected(_on_tier_changed):
-			responsive.tier_changed.disconnect(_on_tier_changed)
-		if responsive.has_signal("input_mode_changed") and responsive.input_mode_changed.is_connected(_on_input_mode_changed):
-			responsive.input_mode_changed.disconnect(_on_input_mode_changed)
-	SIC.disconnect_settings(_on_accessibility_settings_changed)
-
-
-func _connect_responsive_and_settings() -> void:
-	var responsive := get_node_or_null("/root/ResponsiveLayout")
-	if responsive != null:
-		if responsive.has_signal("tier_changed"):
-			responsive.tier_changed.connect(_on_tier_changed)
-		if responsive.has_signal("input_mode_changed"):
-			responsive.input_mode_changed.connect(_on_input_mode_changed)
-		_current_tier = int(responsive.get("current_tier"))
-	SIC.connect_settings(_on_accessibility_settings_changed)
+	SIC.disconnect_settings(_on_settings_changed)
 
 
 func _on_tier_changed(tier: int) -> void:
 	_current_tier = tier
 	_update_tier_layout()
-	if _last_engine_ref != null:
-		refresh_state(_last_engine_ref, _current_skill_id, _selected_target_id, _input_unlocked)
+	_refresh_again()
 
 
 func _on_input_mode_changed(_mode: int) -> void:
 	_update_button_prompts()
 
 
-func _on_accessibility_settings_changed() -> void:
-	_restyle_hud()
+func _on_settings_changed() -> void:
+	_restyle(_root)
+	_update_button_prompts()
+	_refresh_again()
+
+
+func _refresh_again() -> void:
+	if _engine != null:
+		refresh_state(_engine, _current_skill_id, _selected_target_id, _input_unlocked)
+
+
+func _is_compact() -> bool:
+	return _current_tier == ResponsiveLayout.Tier.COMPACT
 
 
 func _play_sfx(cue_name: String) -> void:
-	var audio := get_node_or_null("/root/AudioManager")
-	if audio != null and audio.has_method("play_sfx"):
-		audio.play_sfx(cue_name)
+	AudioManager.play_sfx(cue_name)
 
+
+# ============================================================================
+# Labels: localized, and restyled when the settings change
+# ============================================================================
+
+static func _t(key: String, params: Variant = null) -> String:
+	return AccessibilitySettings.localize(key, params)
+
+
+## `ink` is a key of the current palette. A `key` is translated again when the settings change.
+func _label(role: String, ink: String = "text_primary", key: String = "") -> Label:
+	var lbl := Label.new()
+	lbl.set_meta("role", role)
+	lbl.set_meta("ink", ink)
+	if key != "":
+		lbl.set_meta("key", key)
+	_restyle_label(lbl)
+	return lbl
+
+
+func _restyle_label(lbl: Label) -> void:
+	var role := String(lbl.get_meta("role"))
+	var size_role := "BodySans" if role.begins_with("BodySans") else role
+	lbl.add_theme_font_override("font", AccessibilitySettings.get_role_font("HeaderSlabSemiBold" if role == "HeaderSlab" else role))
+	lbl.add_theme_font_size_override("font_size", AccessibilitySettings.get_scaled_font_size(size_role, _is_compact()))
+	lbl.add_theme_color_override("font_color", SIC.palette()[lbl.get_meta("ink")])
+	if lbl.has_meta("key"):
+		lbl.text = _t(String(lbl.get_meta("key")))
+
+
+func _set_ink(lbl: Label, ink: String) -> void:
+	lbl.set_meta("ink", ink)
+	lbl.add_theme_color_override("font_color", SIC.palette()[ink])
+
+
+func _restyle(node: Node) -> void:
+	for lbl in node.find_children("*", "Label", true, false):
+		if lbl.has_meta("role"):
+			_restyle_label(lbl)
+	for btn in node.find_children("*", "Button", true, false):
+		if btn.has_meta("key"):
+			btn.text = _t(String(btn.get_meta("key")))
+
+
+func _panel(pad_x: float, pad_y: float) -> Control:
+	var panel := SIC.StarlightInkPanel.new()
+	var sb := panel.get_theme_stylebox("panel")
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y + 3.0  # clears the torn edge
+	return panel
+
+
+## Battle buttons take no focus: the controller owns the keys, and a focused button would eat them.
+func _button(key: String, min_size: Vector2, on_pressed: Callable) -> Button:
+	var btn := SIC.StarlightInkButton.new()
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.press_cue = ""  # the request_* calls play the sound, for every input device
+	btn.custom_minimum_size = min_size
+	if key != "":
+		btn.set_meta("key", key)
+		btn.text = _t(key)
+	btn.pressed.connect(on_pressed)
+	return btn
+
+
+static func _box(box: BoxContainer, separation: int) -> BoxContainer:
+	box.add_theme_constant_override("separation", separation)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return box
+
+
+static func _move_to(node: Node, parent: Node) -> void:
+	if node.get_parent() != null:
+		node.get_parent().remove_child(node)
+	parent.add_child(node)
+
+
+static func _clear(node: Node) -> void:
+	for child in node.get_children():
+		node.remove_child(child)
+		child.queue_free()
+
+
+## Pin to a corner and grow away from it as the content needs.
+static func _pin(ctl: Control, preset: Control.LayoutPreset, margin: Vector2) -> void:
+	ctl.set_anchors_and_offsets_preset(preset)
+	var right := ctl.anchor_left == 1.0
+	var bottom := ctl.anchor_top == 1.0
+	ctl.grow_horizontal = Control.GROW_DIRECTION_BEGIN if right else (Control.GROW_DIRECTION_BOTH if ctl.anchor_left == 0.5 else Control.GROW_DIRECTION_END)
+	ctl.grow_vertical = Control.GROW_DIRECTION_BEGIN if bottom else Control.GROW_DIRECTION_END
+	ctl.offset_left = -margin.x if right else margin.x
+	ctl.offset_right = ctl.offset_left
+	ctl.offset_top = -margin.y if bottom else margin.y
+	ctl.offset_bottom = ctl.offset_top
+
+
+# ============================================================================
+# Construction
+# ============================================================================
+
+func _build_ui() -> void:
+	_safe_area = SafeAreaFrame.new()
+	_safe_area.name = "CombatSafeArea"
+	_safe_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_safe_area)
+	_root = _layer("CombatHUDRoot", _safe_area)
+	_enemy_plates_layer = _layer("EnemyPlatesLayer", _root)
+	_build_top_bar()
+	_build_turn_queue()
+	_build_squad_ledger()
+	_build_command_panel()
+	_build_compact_dispatch()
+	_build_inspect_popup()
+	_popups_layer = _layer("PopupsLayer", _root)
+	_modal_presenter = SIC.StarlightInkModalPresenter.new()
+	_modal_presenter.name = "CombatModalPresenter"
+	_root.add_child(_modal_presenter)
+
+
+func _layer(layer_name: String, parent: Node) -> Control:
+	var ctl := Control.new()
+	ctl.name = layer_name
+	ctl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(ctl)
+	return ctl
+
+
+func _build_top_bar() -> void:
+	_top_bar = _box(HBoxContainer.new(), 10)
+	_top_bar.name = "TopBar"
+	_top_bar.alignment = BoxContainer.ALIGNMENT_END
+	_top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_root.add_child(_top_bar)
+
+	_title_panel = _panel(16, 6)
+	_top_bar.add_child(_title_panel)
+	_round_label = _label("MonoTelemetry", "primary")
+	_round_label.name = "RoundLabel"
+	_round_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_panel.add_child(_round_label)
+
+	_dispatch_panel = _panel(16, 6)
+	_dispatch_panel.name = "DispatchPanel"
+	_dispatch_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_bar.add_child(_dispatch_panel)
+	_dispatch_label = _label("BodySansSemiBold")
+	_dispatch_label.name = "DispatchLabel"
+	_dispatch_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dispatch_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_dispatch_label.clip_text = true
+	_dispatch_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_dispatch_panel.add_child(_dispatch_label)
+
+	_palette_btn = _button("", Vector2(110, 48), func() -> void: recolor_squad_pressed.emit())
+	_palette_btn.press_cue = "revolver_tick"
+	_palette_btn.name = "RecolorSquadButton"
+	_top_bar.add_child(_palette_btn)
+	_settings_btn = _button("", Vector2(48, 48), open_settings)
+	_settings_btn.name = "SettingsButton"
+	_settings_btn.text = "⚙"
+	_top_bar.add_child(_settings_btn)
+
+	# Connection and camera readouts are for developers only
+	_debug_row = _box(HBoxContainer.new(), 12)
+	_debug_row.visible = OS.is_debug_build()
+	_root.add_child(_debug_row)
+	_net_badge = _label("MicroChrome", "text_secondary")
+	_cam_badge = _label("MicroChrome", "text_secondary")
+	for badge in [_net_badge, _cam_badge]:
+		badge.add_theme_font_size_override("font_size", 11)
+		badge.remove_meta("role")
+		_debug_row.add_child(badge)
+
+
+func _build_turn_queue() -> void:
+	_turn_queue_panel = _panel(14, 10)
+	_turn_queue_panel.name = "VerticalTurnQueue"
+	_turn_queue_panel.custom_minimum_size.x = 200
+	_root.add_child(_turn_queue_panel)
+	var outer := _box(VBoxContainer.new(), 4)
+	_turn_queue_panel.add_child(outer)
+	outer.add_child(_label("MicroChrome", "text_secondary", "COMBAT_NEXT_UP"))
+	_turn_queue_vbox = _box(VBoxContainer.new(), 2)
+	_turn_queue_vbox.name = "TurnOrderVBox"
+	outer.add_child(_turn_queue_vbox)
+
+	_turn_ticker_panel = _panel(10, 4)
+	_turn_ticker_panel.name = "HorizontalTurnTicker"
+	_root.add_child(_turn_ticker_panel)
+	_turn_ticker_hbox = _box(HBoxContainer.new(), 10)
+	_turn_ticker_hbox.name = "TurnTickerHBox"
+	_turn_ticker_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_turn_ticker_panel.add_child(_turn_ticker_hbox)
+
+
+func _build_squad_ledger() -> void:
+	_squad_panel = _panel(14, 10)
+	_squad_panel.name = "DrifterSquadPanel"
+	_squad_panel.gui_input.connect(_on_squad_gui_input)
+	_root.add_child(_squad_panel)
+	var outer := _box(VBoxContainer.new(), 6)
+	_squad_panel.add_child(outer)
+	outer.add_child(_label("MicroChrome", "text_secondary", "COMBAT_SQUAD"))
+	_squad_vbox = _box(VBoxContainer.new(), 8)
+	_squad_vbox.name = "SquadCardsVBox"
+	outer.add_child(_squad_vbox)
+
+	_squad_compact_strip = _panel(8, 6)
+	_squad_compact_strip.name = "SquadCompactStrip"
+	_squad_compact_strip.custom_minimum_size.x = 140
+	_squad_compact_strip.gui_input.connect(_on_squad_gui_input)
+	_root.add_child(_squad_compact_strip)
+	_squad_compact_vbox = _box(VBoxContainer.new(), 4)
+	_squad_compact_strip.add_child(_squad_compact_vbox)
+
+
+## On Compact, a tap swaps the slim strip and the full ledger.
+func _on_squad_gui_input(event: InputEvent) -> void:
+	if not _is_compact() or not event is InputEventMouseButton:
+		return
+	if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_squad_compact_expanded = not _squad_compact_expanded
+		_play_sfx("revolver_tick")
+		_update_squad_visibility()
+
+
+func _update_squad_visibility() -> void:
+	_squad_panel.visible = not _is_compact() or _squad_compact_expanded
+	_squad_compact_strip.visible = not _squad_panel.visible
+
+
+func _build_command_panel() -> void:
+	_command_slider = SIC.StarlightInkSlidingPanel.new()
+	_command_slider.name = "CommandSlider"
+	_command_slider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_command_slider)
+	_command_panel_content = _panel(14, 10)
+	_command_panel_content.name = "CommandInkPanel"
+	_command_panel_content.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_command_panel_content.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_command_slider.add_child(_command_panel_content)
+
+	_actor_name_label = _label("HeaderSlab", "primary")
+	_actor_name_label.name = "ActorNameLabel"
+	_actor_name_label.clip_text = true
+	_actor_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_actor_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_actor_role_label = _label("MicroChrome", "text_secondary")
+	_actor_role_label.name = "ActorRoleLabel"
+	_cylinder_gauge = SIC.RevolverCylinderGauge.new()
+	_cylinder_gauge.name = "RevolverCylinderGauge"
+	_readout_label = _label("BodySans")
+	_readout_label.name = "ReadoutLabel"
+	_readout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	_back_btn = _button("UI_CTA_BACK", Vector2(72, 48), request_back)
+	_back_btn.name = "BackButton"
+	_aim_btn = _button("UI_CTA_AIM", Vector2(100, 48), request_aim)
+	_aim_btn.name = "AimButton"
+	_commit_btn = _button("UI_CTA_COMMIT", Vector2(100, 48), request_commit)
+	_commit_btn.name = "CommitButton"
+	_aim_btn.is_active = true
+	_commit_btn.is_active = true
+	_prev_target_btn = _button("COMBAT_PREV", Vector2(62, 48), step_target.bind(-1))
+	_prev_target_btn.name = "PrevTargetButton"
+	_next_target_btn = _button("COMBAT_NEXT", Vector2(62, 48), step_target.bind(1))
+	_next_target_btn.name = "NextTargetButton"
+	for btn in [_aim_btn, _commit_btn, _prev_target_btn, _next_target_btn]:
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	_command_rows_vbox = _box(VBoxContainer.new(), 4)
+	_command_rows_vbox.name = "CommandRowsVBox"
+	_command_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(SKILL_SLOTS):
+		var btn := _button("", Vector2(0, 48), _on_skill_button_clicked.bind(i))
+		btn.name = "SkillButton_%d" % i
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_command_rows_vbox.add_child(btn)
+		_skill_buttons.append(btn)
+
+	# Wide and Medium: Drifter on the left, moves on the right
+	_wide_command_container = _box(HBoxContainer.new(), 14)
+	_wide_command_container.name = "WideCommandContainer"
+	_command_panel_content.add_child(_wide_command_container)
+	_wide_left = _box(VBoxContainer.new(), 6)
+	_wide_left.custom_minimum_size.x = 240
+	_wide_command_container.add_child(_wide_left)
+	_wide_right = _box(VBoxContainer.new(), 6)
+	_wide_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wide_command_container.add_child(_wide_right)
+	_wide_right.add_child(_label("MicroChrome", "text_secondary", "COMBAT_COMMAND"))
+	_wide_cta = _box(HBoxContainer.new(), 8)
+
+	# Compact: one stacked column
+	_compact_command_container = _box(VBoxContainer.new(), 4)
+	_compact_command_container.name = "CompactCommandContainer"
+	_command_panel_content.add_child(_compact_command_container)
+	_compact_header = _box(HBoxContainer.new(), 6)
+	_compact_command_container.add_child(_compact_header)
+	_compact_scroll = ScrollContainer.new()
+	_compact_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_compact_command_container.add_child(_compact_scroll)
+	_compact_steppers = _box(HBoxContainer.new(), 8)
+	_compact_command_container.add_child(_compact_steppers)
+	_compact_steppers.add_child(_prev_target_btn)
+	_compact_steppers.add_child(_next_target_btn)
+	_compact_cta = _box(HBoxContainer.new(), 8)
+	_compact_command_container.add_child(_compact_cta)
+
+	_command_slider.call("slide_out", false)
+
+
+## Compact has no room for the ticker in the top bar, so it floats while the drawer is closed.
+func _build_compact_dispatch() -> void:
+	_compact_dispatch = _panel(14, 4)
+	_compact_dispatch.name = "CompactDispatch"
+	_compact_dispatch.visible = false
+	_compact_dispatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_compact_dispatch)
+	_compact_dispatch_label = _label("MicroChrome")
+	_compact_dispatch.add_child(_compact_dispatch_label)
+
+
+func _build_inspect_popup() -> void:
+	_inspect_popup = _panel(14, 8)
+	_inspect_popup.name = "InspectPopup"
+	_inspect_popup.visible = false
+	_inspect_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_inspect_popup)
+	var vb := _box(VBoxContainer.new(), 2)
+	_inspect_popup.add_child(vb)
+	_inspect_title = _label("HeaderSlab", "danger")
+	vb.add_child(_inspect_title)
+	_inspect_body = _label("BodySans")
+	vb.add_child(_inspect_body)
+
+
+# ============================================================================
+# Responsive layout
+# ============================================================================
+
+func _update_tier_layout() -> void:
+	var compact := _is_compact()
+	var edge := 8.0 if compact else 12.0
+
+	_title_panel.visible = not compact
+	_dispatch_panel.visible = not compact
+	_palette_btn.visible = not compact
+	_top_bar.offset_left = edge
+	_top_bar.offset_right = -edge
+	_top_bar.offset_top = edge
+	_pin(_debug_row, Control.PRESET_TOP_LEFT, Vector2(edge + 4.0, 64.0))
+	_debug_row.modulate.a = 0.0 if compact else 0.7
+
+	_turn_queue_panel.visible = not compact
+	_turn_ticker_panel.visible = compact
+	_pin(_turn_queue_panel, Control.PRESET_TOP_RIGHT, Vector2(edge, 68.0))
+	_pin(_turn_ticker_panel, Control.PRESET_TOP_LEFT, Vector2(edge, edge))
+	_pin(_compact_dispatch, Control.PRESET_CENTER_TOP, Vector2(0.0, 62.0))
+
+	_squad_compact_expanded = false
+	_update_squad_visibility()
+	_pin(_squad_panel, Control.PRESET_BOTTOM_LEFT, Vector2(edge, edge))
+	_pin(_squad_compact_strip, Control.PRESET_BOTTOM_LEFT, Vector2(edge, edge))
+
+	_command_slider.set("slide_px", 0.0)
+	_pin(_command_slider, Control.PRESET_BOTTOM_RIGHT, Vector2(edge, edge))
+	_command_slider.offset_left -= 310.0 if compact else 580.0
+
+	_wide_command_container.visible = not compact
+	_compact_command_container.visible = compact
+	_cylinder_gauge.call("set_show_cartridges", not compact)
+	if compact:
+		_move_to(_actor_name_label, _compact_header)
+		_move_to(_cylinder_gauge, _compact_header)
+		_move_to(_command_rows_vbox, _compact_scroll)
+		_move_to(_readout_label, _compact_command_container)
+		_compact_command_container.move_child(_readout_label, 2)
+		_move_ctas(_compact_cta)
+	else:
+		_move_to(_actor_name_label, _wide_left)
+		_move_to(_actor_role_label, _wide_left)
+		_move_to(_cylinder_gauge, _wide_left)
+		_move_to(_readout_label, _wide_left)
+		_move_to(_wide_cta, _wide_left)
+		_move_ctas(_wide_cta)
+		_move_to(_command_rows_vbox, _wide_right)
+	# One line on Compact, where height is short; the full text elsewhere
+	_readout_label.size_flags_vertical = Control.SIZE_FILL if compact else Control.SIZE_EXPAND_FILL
+	_readout_label.max_lines_visible = 1 if compact else -1
+	_readout_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if compact else TextServer.OVERRUN_NO_TRIMMING
+	_restyle(_root)
+	_update_step_ui()
+
+
+func _move_ctas(row: Node) -> void:
+	for btn in [_back_btn, _aim_btn, _commit_btn]:
+		_move_to(btn, row)
+
+
+func _update_button_prompts() -> void:
+	var glyphs := ["", "", ""]
+	match ResponsiveLayout.current_input_mode:
+		ResponsiveLayout.InputMode.GAMEPAD:
+			glyphs = ["[A] ", "[A] ", "[B] "]
+		ResponsiveLayout.InputMode.KEYBOARD_MOUSE:
+			if not _is_compact():
+				glyphs = ["[SPACE] ", "[ENTER] ", "[ESC] "]
+	_aim_btn.text = glyphs[0] + _t("UI_CTA_AIM")
+	_commit_btn.text = glyphs[1] + _t("UI_CTA_COMMIT")
+	_back_btn.text = glyphs[2] + _t("UI_CTA_BACK")
+
+
+# ============================================================================
+# Two-step targeting
+# ============================================================================
 
 func get_step() -> int:
 	return _step
@@ -159,1239 +573,538 @@ func set_step(new_step: int) -> void:
 	step_changed.emit(_step)
 
 
-# ============================================================================
-# UI Construction inside SafeAreaFrame
-# ============================================================================
-
-func _build_ui() -> void:
-	_safe_area = SafeAreaFrame.new()
-	_safe_area.name = "CombatSafeArea"
-	_safe_area.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_safe_area)
-
-	_root = Control.new()
-	_root.name = "CombatHUDRoot"
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_safe_area.add_child(_root)
-
-	# 1. Enemy Overhead Nameplates (3D unprojected behind chrome)
-	_enemy_plates_layer = Control.new()
-	_enemy_plates_layer.name = "EnemyPlatesLayer"
-	_enemy_plates_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_enemy_plates_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_enemy_plates_layer)
-
-	# 2. Inspect Popup
-	_build_inspect_popup()
-
-	# 3. Top Bar (Emblem, Dispatch Ticker, Settings & Recolor)
-	_build_top_bar()
-
-	# 4. Turn Queue (Wide/Medium vertical + Compact horizontal ticker)
-	_build_turn_queue()
-
-	# 5. Persistent Squad Ledger (Bottom-Left)
-	_build_squad_ledger()
-
-	# 6. Contextual Sliding Command Panel (Bottom-Right)
-	_build_command_panel()
-
-	# 7. Enemy Turn Banner
-	_build_enemy_banner()
-
-	# 8. Modals (Battle End & Settings via StarlightInkModalPresenter)
-	_modal_presenter = SIC.StarlightInkModalPresenter.new()
-	_modal_presenter.name = "CombatModalPresenter"
-	_root.add_child(_modal_presenter)
-
-	# 9. Popups Layer (3D projected damage text on topmost layer)
-	_popups_layer = Control.new()
-	_popups_layer.name = "PopupsLayer"
-	_popups_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_popups_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_popups_layer)
-
-
-func _build_inspect_popup() -> void:
-	_inspect_popup = SIC.StarlightInkPanel.new()
-	_inspect_popup.name = "InspectPopup"
-	_inspect_popup.custom_minimum_size = Vector2(230, 95)
-	_inspect_popup.visible = false
-	_inspect_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_inspect_popup)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 3)
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.offset_left = 10
-	vb.offset_right = -10
-	vb.offset_top = 8
-	vb.offset_bottom = -8
-	_inspect_popup.add_child(vb)
-
-	_inspect_title = Label.new()
-	_inspect_title.name = "InspectTitle"
-	_inspect_title.add_theme_font_size_override("font_size", 12)
-	vb.add_child(_inspect_title)
-
-	_inspect_body = Label.new()
-	_inspect_body.name = "InspectBody"
-	_inspect_body.add_theme_font_size_override("font_size", 11)
-	_inspect_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(_inspect_body)
-
-
-func _build_top_bar() -> void:
-	var top_bar := HBoxContainer.new()
-	top_bar.name = "TopBar"
-	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_bar.offset_left = 12
-	top_bar.offset_right = -12
-	top_bar.offset_top = 10
-	top_bar.offset_bottom = 58
-	top_bar.add_theme_constant_override("separation", 10)
-	_root.add_child(top_bar)
-
-	# Title Sign / Round counter
-	var title_panel := SIC.StarlightInkPanel.new()
-	title_panel.custom_minimum_size = Vector2(170, 44)
-	top_bar.add_child(title_panel)
-
-	var title_vb := VBoxContainer.new()
-	title_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	title_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	title_vb.offset_left = 10
-	title_vb.offset_right = -10
-	title_panel.add_child(title_vb)
-
-	_round_label = Label.new()
-	_round_label.name = "RoundLabel"
-	_round_label.text = "★ ANSIBLE // ROUND 1"
-	_round_label.add_theme_font_size_override("font_size", 12)
-	title_vb.add_child(_round_label)
-
-	var sub_hb := HBoxContainer.new()
-	sub_hb.add_theme_constant_override("separation", 6)
-	title_vb.add_child(sub_hb)
-
-	_net_badge = Label.new()
-	_net_badge.name = "NetBadge"
-	_net_badge.text = "RUST-PARITY"
-	_net_badge.add_theme_font_size_override("font_size", 9)
-	sub_hb.add_child(_net_badge)
-
-	_cam_badge = Label.new()
-	_cam_badge.name = "CameraBadge"
-	_cam_badge.text = "CAM // SWEEP"
-	_cam_badge.add_theme_font_size_override("font_size", 9)
-	sub_hb.add_child(_cam_badge)
-
-	# Center: Frontier Dispatch Ticker
-	_dispatch_panel = SIC.StarlightInkPanel.new()
-	_dispatch_panel.name = "DispatchPanel"
-	_dispatch_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_dispatch_panel.custom_minimum_size = Vector2(240, 44)
-	top_bar.add_child(_dispatch_panel)
-
-	_dispatch_label = Label.new()
-	_dispatch_label.name = "DispatchLabel"
-	_dispatch_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_dispatch_label.text = "★ DRAW IRON, DRIFTERS!"
-	_dispatch_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dispatch_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_dispatch_label.add_theme_font_size_override("font_size", 12)
-	_dispatch_panel.add_child(_dispatch_label)
-
-	# Right Utility Cluster: Settings [⚙] + Recolor [R]
-	var util_hb := HBoxContainer.new()
-	util_hb.add_theme_constant_override("separation", 6)
-	top_bar.add_child(util_hb)
-
-	_settings_btn = SIC.StarlightInkButton.new()
-	_settings_btn.name = "SettingsButton"
-	_settings_btn.text = "⚙"
-	_settings_btn.custom_minimum_size = Vector2(48, 44)
-	_settings_btn.pressed.connect(_on_settings_pressed)
-	util_hb.add_child(_settings_btn)
-
-	_palette_btn = SIC.StarlightInkButton.new()
-	_palette_btn.name = "RecolorSquadButton"
-	_palette_btn.text = "[R] SUNSET"
-	_palette_btn.custom_minimum_size = Vector2(110, 44)
-	_palette_btn.pressed.connect(func() -> void: recolor_squad_pressed.emit())
-	util_hb.add_child(_palette_btn)
-
-
-func _build_turn_queue() -> void:
-	# 1. Wide/Medium vertical NEXT UP CTB panel (Top-Right)
-	_turn_queue_panel = SIC.StarlightInkPanel.new()
-	_turn_queue_panel.name = "VerticalTurnQueue"
-	_turn_queue_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_turn_queue_panel.offset_left = -210
-	_turn_queue_panel.offset_right = -12
-	_turn_queue_panel.offset_top = 66
-	_turn_queue_panel.offset_bottom = 280
-	_turn_queue_panel.custom_minimum_size = Vector2(198, 200)
-	_root.add_child(_turn_queue_panel)
-
-	var v_outer := VBoxContainer.new()
-	v_outer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v_outer.offset_left = 10
-	v_outer.offset_right = -10
-	v_outer.offset_top = 8
-	v_outer.offset_bottom = -8
-	v_outer.add_theme_constant_override("separation", 4)
-	_turn_queue_panel.add_child(v_outer)
-
-	var q_hdr := Label.new()
-	q_hdr.text = tr("COMBAT_NEXT_UP")
-	q_hdr.add_theme_font_size_override("font_size", 11)
-	v_outer.add_child(q_hdr)
-
-	_turn_queue_vbox = VBoxContainer.new()
-	_turn_queue_vbox.name = "TurnOrderVBox"
-	_turn_queue_vbox.add_theme_constant_override("separation", 4)
-	v_outer.add_child(_turn_queue_vbox)
-
-	# 2. Compact horizontal top CTB ticker
-	_turn_ticker_panel = SIC.StarlightInkPanel.new()
-	_turn_ticker_panel.name = "HorizontalTurnTicker"
-	_turn_ticker_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_turn_ticker_panel.offset_left = 12
-	_turn_ticker_panel.offset_right = -12
-	_turn_ticker_panel.offset_top = 62
-	_turn_ticker_panel.offset_bottom = 102
-	_turn_ticker_panel.visible = false
-	_root.add_child(_turn_ticker_panel)
-
-	_turn_ticker_hbox = HBoxContainer.new()
-	_turn_ticker_hbox.name = "TurnTickerHBox"
-	_turn_ticker_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_turn_ticker_hbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_turn_ticker_hbox.offset_left = 8
-	_turn_ticker_hbox.offset_right = -8
-	_turn_ticker_hbox.offset_top = 4
-	_turn_ticker_hbox.offset_bottom = -4
-	_turn_ticker_hbox.add_theme_constant_override("separation", 6)
-	_turn_ticker_panel.add_child(_turn_ticker_hbox)
-
-
-func _build_squad_ledger() -> void:
-	# Wide/Medium persistent squad panel (Bottom-Left)
-	_squad_panel = SIC.StarlightInkPanel.new()
-	_squad_panel.name = "DrifterSquadPanel"
-	_squad_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_squad_panel.offset_left = 12
-	_squad_panel.offset_right = 320
-	_squad_panel.offset_top = -260
-	_squad_panel.offset_bottom = -12
-	_root.add_child(_squad_panel)
-
-	var sq_outer := VBoxContainer.new()
-	sq_outer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	sq_outer.offset_left = 10
-	sq_outer.offset_right = -10
-	sq_outer.offset_top = 8
-	sq_outer.offset_bottom = -8
-	sq_outer.add_theme_constant_override("separation", 6)
-	_squad_panel.add_child(sq_outer)
-
-	var sq_hdr := Label.new()
-	sq_hdr.text = tr("COMBAT_SQUAD")
-	sq_hdr.add_theme_font_size_override("font_size", 12)
-	sq_outer.add_child(sq_hdr)
-
-	_squad_vbox = VBoxContainer.new()
-	_squad_vbox.name = "SquadCardsVBox"
-	_squad_vbox.add_theme_constant_override("separation", 6)
-	sq_outer.add_child(_squad_vbox)
-
-	# Compact slim bottom-left strip (~140dp wide, tappable to expand)
-	_squad_compact_strip = SIC.StarlightInkPanel.new()
-	_squad_compact_strip.name = "SquadCompactStrip"
-	_squad_compact_strip.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_squad_compact_strip.offset_left = 8
-	_squad_compact_strip.offset_right = 148
-	_squad_compact_strip.offset_top = -140
-	_squad_compact_strip.offset_bottom = -8
-	_squad_compact_strip.visible = false
-	_squad_compact_strip.gui_input.connect(_on_compact_squad_clicked)
-	_root.add_child(_squad_compact_strip)
-
-	_squad_compact_vbox = VBoxContainer.new()
-	_squad_compact_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_squad_compact_vbox.offset_left = 6
-	_squad_compact_vbox.offset_right = -6
-	_squad_compact_vbox.offset_top = 4
-	_squad_compact_vbox.offset_bottom = -4
-	_squad_compact_vbox.add_theme_constant_override("separation", 4)
-	_squad_compact_strip.add_child(_squad_compact_vbox)
-
-
-func _on_compact_squad_clicked(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_squad_compact_expanded = not _squad_compact_expanded
-		_play_sfx("revolver_tick")
-		_squad_compact_strip.offset_top = -240 if _squad_compact_expanded else -140
-		if _last_engine_ref != null:
-			_refresh_squad_ledger(_last_engine_ref)
-
-
-func _build_command_panel() -> void:
-	# Uses StarlightInkSlidingPanel wrapper
-	_command_slider = SIC.StarlightInkSlidingPanel.new()
-	_command_slider.name = "CommandSlider"
-	_command_slider.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_command_slider.offset_left = -560
-	_command_slider.offset_right = -12
-	_command_slider.offset_top = -230
-	_command_slider.offset_bottom = -12
-	_root.add_child(_command_slider)
-
-	_command_panel_content = SIC.StarlightInkPanel.new()
-	_command_panel_content.name = "CommandInkPanel"
-	_command_panel_content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_command_slider.add_child(_command_panel_content)
-
-	# 1. Wide / Medium 2-column container
-	_wide_command_container = HBoxContainer.new()
-	_wide_command_container.name = "WideCommandContainer"
-	_wide_command_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_wide_command_container.offset_left = 12
-	_wide_command_container.offset_right = -12
-	_wide_command_container.offset_top = 10
-	_wide_command_container.offset_bottom = -10
-	_wide_command_container.add_theme_constant_override("separation", 14)
-	_command_panel_content.add_child(_wide_command_container)
-
-	# Left Column: Active Drifter + Cylinder AP + Readout + CTA buttons
-	var left_col := VBoxContainer.new()
-	left_col.custom_minimum_size = Vector2(210, 0)
-	left_col.add_theme_constant_override("separation", 6)
-	_wide_command_container.add_child(left_col)
-
-	_actor_name_label = Label.new()
-	_actor_name_label.name = "ActorNameLabel"
-	_actor_name_label.text = "VEGA VANCE"
-	_actor_name_label.add_theme_font_size_override("font_size", 14)
-	left_col.add_child(_actor_name_label)
-
-	_actor_role_label = Label.new()
-	_actor_role_label.name = "ActorRoleLabel"
-	_actor_role_label.text = "GUNSLINGER"
-	_actor_role_label.add_theme_font_size_override("font_size", 10)
-	left_col.add_child(_actor_role_label)
-
-	_cylinder_gauge = SIC.RevolverCylinderGauge.new()
-	_cylinder_gauge.name = "RevolverCylinderGauge"
-	_cylinder_gauge.custom_minimum_size = Vector2(120, 48)
-	left_col.add_child(_cylinder_gauge)
-
-	_readout_label = Label.new()
-	_readout_label.name = "ReadoutLabel"
-	_readout_label.text = "Select a move."
-	_readout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_readout_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_readout_label.add_theme_font_size_override("font_size", 11)
-	left_col.add_child(_readout_label)
-
-	# Left CTA row: BACK / AIM / COMMIT
-	var cta_hb := HBoxContainer.new()
-	cta_hb.add_theme_constant_override("separation", 8)
-	left_col.add_child(cta_hb)
-
-	_back_btn = SIC.StarlightInkButton.new()
-	_back_btn.name = "BackButton"
-	_back_btn.text = tr("UI_CTA_BACK")
-	_back_btn.custom_minimum_size = Vector2(72, 40)
-	_back_btn.visible = false
-	_back_btn.pressed.connect(_on_back_pressed)
-	cta_hb.add_child(_back_btn)
-
-	_aim_btn = SIC.StarlightInkButton.new()
-	_aim_btn.name = "AimButton"
-	_aim_btn.text = tr("UI_CTA_AIM")
-	_aim_btn.custom_minimum_size = Vector2(100, 40)
-	_aim_btn.pressed.connect(_on_aim_pressed)
-	cta_hb.add_child(_aim_btn)
-
-	_commit_btn = SIC.StarlightInkButton.new()
-	_commit_btn.name = "CommitButton"
-	_commit_btn.text = tr("UI_CTA_COMMIT")
-	_commit_btn.custom_minimum_size = Vector2(100, 40)
-	_commit_btn.visible = false
-	_commit_btn.pressed.connect(_on_commit_pressed)
-	cta_hb.add_child(_commit_btn)
-
-	# Right Column: Core Command Deck / 3-Skill Loadout
-	var right_col := VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 6)
-	_wide_command_container.add_child(right_col)
-
-	var deck_hdr := Label.new()
-	deck_hdr.text = tr("COMBAT_COMMAND")
-	deck_hdr.add_theme_font_size_override("font_size", 11)
-	right_col.add_child(deck_hdr)
-
-	_command_rows_vbox = VBoxContainer.new()
-	_command_rows_vbox.name = "CommandRowsVBox"
-	_command_rows_vbox.add_theme_constant_override("separation", 4)
-	right_col.add_child(_command_rows_vbox)
-
-	for i in range(4):
-		var btn := SIC.StarlightInkButton.new()
-		btn.name = "SkillButton_%d" % i
-		btn.custom_minimum_size = Vector2(0, 36)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_command_rows_vbox.add_child(btn)
-		_skill_buttons.append(btn)
-
-	# 2. Compact single-column container
-	_compact_command_container = VBoxContainer.new()
-	_compact_command_container.name = "CompactCommandContainer"
-	_compact_command_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_compact_command_container.offset_left = 8
-	_compact_command_container.offset_right = -8
-	_compact_command_container.offset_top = 6
-	_compact_command_container.offset_bottom = -6
-	_compact_command_container.add_theme_constant_override("separation", 4)
-	_compact_command_container.visible = false
-	_command_panel_content.add_child(_compact_command_container)
-
-	# Compact Steppers (< Prev / Next >)
-	_prev_target_btn = SIC.StarlightInkButton.new()
-	_prev_target_btn.name = "PrevTargetButton"
-	_prev_target_btn.text = tr("COMBAT_PREV")
-	_prev_target_btn.custom_minimum_size = Vector2(62, 38)
-	_prev_target_btn.pressed.connect(func() -> void: step_target(-1))
-
-	_next_target_btn = SIC.StarlightInkButton.new()
-	_next_target_btn.name = "NextTargetButton"
-	_next_target_btn.text = tr("COMBAT_NEXT")
-	_next_target_btn.custom_minimum_size = Vector2(62, 38)
-	_next_target_btn.pressed.connect(func() -> void: step_target(1))
-
-
-func _build_enemy_banner() -> void:
-	_enemy_banner = SIC.StarlightInkPanel.new()
-	_enemy_banner.name = "EnemyTurnBanner"
-	_enemy_banner.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_enemy_banner.offset_left = -440
-	_enemy_banner.offset_right = -12
-	_enemy_banner.offset_top = -75
-	_enemy_banner.offset_bottom = -12
-	_enemy_banner.visible = false
-	_root.add_child(_enemy_banner)
-
-	_enemy_banner_label = Label.new()
-	_enemy_banner_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_enemy_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_enemy_banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_enemy_banner_label.text = "OUTLAW TURN IN PROGRESS..."
-	_enemy_banner_label.add_theme_font_size_override("font_size", 13)
-	_enemy_banner.add_child(_enemy_banner_label)
-
-
-# ============================================================================
-# Responsive Tier Layout & Styling
-# ============================================================================
-
-func _update_tier_layout() -> void:
-	var is_compact := (_current_tier == 0) # Tier.COMPACT
-
-	if is_compact:
-		# Compact Turn Queue: horizontal ticker visible, vertical hidden
-		_turn_queue_panel.visible = false
-		_turn_ticker_panel.visible = true
-
-		# Compact Squad: slim strip visible, full panel hidden
-		_squad_panel.visible = false
-		_squad_compact_strip.visible = true
-
-		# Compact Command Slider: stacked single column
-		_command_slider.offset_left = -310
-		_command_slider.offset_right = -8
-		_command_slider.offset_top = -250
-		_command_slider.offset_bottom = -8
-		_wide_command_container.visible = false
-		_compact_command_container.visible = true
-		_reparent_command_controls_for_compact()
-	else:
-		# Wide / Medium
-		_turn_queue_panel.visible = true
-		_turn_ticker_panel.visible = false
-		_squad_panel.visible = true
-		_squad_compact_strip.visible = false
-
-		_command_slider.offset_left = -560
-		_command_slider.offset_right = -12
-		_command_slider.offset_top = -230
-		_command_slider.offset_bottom = -12
-		_wide_command_container.visible = true
-		_compact_command_container.visible = false
-		_reparent_command_controls_for_wide()
-
-	_restyle_hud()
-
-
-func _reparent_command_controls_for_compact() -> void:
-	# Clear compact container
-	for c in _compact_command_container.get_children():
-		_compact_command_container.remove_child(c)
-
-	# Compact Header: Name + role + compact AP cylinder
-	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 6)
-	_compact_command_container.add_child(hdr)
-
-	if _actor_name_label.get_parent():
-		_actor_name_label.get_parent().remove_child(_actor_name_label)
-	hdr.add_child(_actor_name_label)
-
-	if _cylinder_gauge.get_parent():
-		_cylinder_gauge.get_parent().remove_child(_cylinder_gauge)
-	_cylinder_gauge.call("set_show_cartridges", false)
-	_cylinder_gauge.custom_minimum_size = Vector2(48, 36)
-	hdr.add_child(_cylinder_gauge)
-
-	# Scrollable rows of moves
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 110)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_compact_command_container.add_child(scroll)
-
-	if _command_rows_vbox.get_parent():
-		_command_rows_vbox.get_parent().remove_child(_command_rows_vbox)
-	_command_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_command_rows_vbox)
-
-	# Footer: Readout + Compact CTA bar
-	if _readout_label.get_parent():
-		_readout_label.get_parent().remove_child(_readout_label)
-	_compact_command_container.add_child(_readout_label)
-
-	var footer := HBoxContainer.new()
-	footer.name = "CompactFooter"
-	footer.add_theme_constant_override("separation", 4)
-	_compact_command_container.add_child(footer)
-
-	if _back_btn.get_parent():
-		_back_btn.get_parent().remove_child(_back_btn)
-	footer.add_child(_back_btn)
-
-	if _prev_target_btn.get_parent():
-		_prev_target_btn.get_parent().remove_child(_prev_target_btn)
-	footer.add_child(_prev_target_btn)
-
-	if _next_target_btn.get_parent():
-		_next_target_btn.get_parent().remove_child(_next_target_btn)
-	footer.add_child(_next_target_btn)
-
-	if _aim_btn.get_parent():
-		_aim_btn.get_parent().remove_child(_aim_btn)
-	footer.add_child(_aim_btn)
-
-	if _commit_btn.get_parent():
-		_commit_btn.get_parent().remove_child(_commit_btn)
-	footer.add_child(_commit_btn)
-
-	_update_step_ui()
-
-
-func _reparent_command_controls_for_wide() -> void:
-	if _wide_command_container.get_child_count() < 2:
-		return
-	var left_col := _wide_command_container.get_child(0) as VBoxContainer
-	var right_col := _wide_command_container.get_child(1) as VBoxContainer
-
-	# Clear wide columns
-	for c in left_col.get_children():
-		left_col.remove_child(c)
-	for c in right_col.get_children():
-		right_col.remove_child(c)
-
-	left_col.add_child(_actor_name_label)
-	left_col.add_child(_actor_role_label)
-	_cylinder_gauge.call("set_show_cartridges", true)
-	_cylinder_gauge.custom_minimum_size = Vector2(120, 48)
-	left_col.add_child(_cylinder_gauge)
-	left_col.add_child(_readout_label)
-
-	var cta_hb := HBoxContainer.new()
-	cta_hb.add_theme_constant_override("separation", 8)
-	left_col.add_child(cta_hb)
-
-	if _back_btn.get_parent():
-		_back_btn.get_parent().remove_child(_back_btn)
-	cta_hb.add_child(_back_btn)
-
-	if _aim_btn.get_parent():
-		_aim_btn.get_parent().remove_child(_aim_btn)
-	cta_hb.add_child(_aim_btn)
-
-	if _commit_btn.get_parent():
-		_commit_btn.get_parent().remove_child(_commit_btn)
-	cta_hb.add_child(_commit_btn)
-
-	var deck_hdr := Label.new()
-	deck_hdr.text = tr("COMBAT_COMMAND")
-	deck_hdr.add_theme_font_size_override("font_size", 11)
-	right_col.add_child(deck_hdr)
-
-	if _command_rows_vbox.get_parent():
-		_command_rows_vbox.get_parent().remove_child(_command_rows_vbox)
-	right_col.add_child(_command_rows_vbox)
-
-	_update_step_ui()
-
-
-func _restyle_hud() -> void:
-	var pal: Dictionary = SIC.palette()
-	var is_compact := (_current_tier == 0)
-	var text_scale: float = AccessibilitySettings.text_scale
-	if is_compact and text_scale > COMPACT_TEXT_SCALE_CAP:
-		text_scale = COMPACT_TEXT_SCALE_CAP
-
-	var slab := AccessibilitySettings.get_role_font("HeaderSlabSemiBold")
-	var mono := AccessibilitySettings.get_role_font("MonoTelemetry")
-	var body_semi := AccessibilitySettings.get_role_font("BodySansSemiBold")
-
-	if _round_label != null:
-		_round_label.add_theme_color_override("font_color", pal["primary"])
-	if _dispatch_label != null:
-		_dispatch_label.add_theme_color_override("font_color", pal["text_primary"])
-	if _actor_name_label != null:
-		_actor_name_label.add_theme_color_override("font_color", pal["primary"])
-		if slab != null:
-			_actor_name_label.add_theme_font_override("font", slab)
-	if _actor_role_label != null:
-		_actor_role_label.add_theme_color_override("font_color", pal["text_secondary"])
-		if mono != null:
-			_actor_role_label.add_theme_font_override("font", mono)
-	if _readout_label != null:
-		_readout_label.add_theme_color_override("font_color", pal["text_primary"])
-		if body_semi != null:
-			_readout_label.add_theme_font_override("font", body_semi)
-
-
-func _update_button_prompts() -> void:
-	var responsive := get_node_or_null("/root/ResponsiveLayout")
-	var mode: int = int(responsive.get("current_input_mode")) if responsive != null else 0
-	match mode:
-		1: # Gamepad
-			_aim_btn.text = "[A] " + tr("UI_CTA_AIM")
-			_commit_btn.text = "[A] " + tr("UI_CTA_COMMIT")
-			_back_btn.text = "[B] " + tr("UI_CTA_BACK")
-		2: # Touch
-			_aim_btn.text = tr("UI_CTA_AIM")
-			_commit_btn.text = tr("UI_CTA_COMMIT")
-			_back_btn.text = tr("UI_CTA_BACK")
-		_: # Keyboard/Mouse
-			_aim_btn.text = "[SPACE] " + tr("UI_CTA_AIM")
-			_commit_btn.text = "[ENTER] " + tr("UI_CTA_COMMIT")
-			_back_btn.text = "[ESC] " + tr("UI_CTA_BACK")
-
-
-# ============================================================================
-# 2-Step Targeting State Machine & Foliage
-# ============================================================================
-
 func _update_step_ui() -> void:
-	var is_compact := (_current_tier == 0)
-	if _step == Step.MOVE_SELECT:
-		_aim_btn.visible = true
-		_commit_btn.visible = false
-		_back_btn.visible = false
-		if _prev_target_btn != null:
-			_prev_target_btn.visible = false
-		if _next_target_btn != null:
-			_next_target_btn.visible = false
-		for btn in _skill_buttons:
-			btn.modulate.a = 1.0
-	else:
-		_aim_btn.visible = false
-		_commit_btn.visible = true
-		_back_btn.visible = true
-		if _prev_target_btn != null:
-			_prev_target_btn.visible = is_compact
-		if _next_target_btn != null:
-			_next_target_btn.visible = is_compact
-		# Dim unselected skills in Step 2
-		for btn in _skill_buttons:
-			var sid := String(btn.get_meta("skill_id", ""))
-			btn.modulate.a = 1.0 if sid == _current_skill_id else 0.35
-
+	var aiming := _step == Step.TARGET_AIM
+	_aim_btn.visible = not aiming
+	_commit_btn.visible = aiming
+	_back_btn.visible = aiming
+	_compact_steppers.visible = aiming
+	_prev_target_btn.visible = aiming and _is_compact()
+	_next_target_btn.visible = aiming and _is_compact()
+	_compact_scroll.custom_minimum_size.y = 48.0 if aiming else 100.0
+	var ap := int(_active_actor().get("ap", 0))
+	for btn in _skill_buttons:
+		if btn.is_queued_for_deletion() or not btn.has_meta("skill_id"):
+			continue
+		if aiming and String(btn.get_meta("skill_id")) != _current_skill_id:
+			btn.modulate.a = DIMMED
+		else:
+			btn.modulate.a = 1.0 if int(btn.get_meta("ap_cost")) <= ap else UNAFFORDABLE
 	_update_button_prompts()
 
 
-func _on_aim_pressed() -> void:
+func _active_actor() -> Dictionary:
+	return _engine.get_combatant(_engine.get_active_combatant_id()) if _engine != null else {}
+
+
+func _current_skill() -> Dictionary:
+	for s in _active_actor().get("skills", []):
+		if String(s["id"]) == _current_skill_id:
+			return s
+	return {}
+
+
+## Every way into step 2 goes through here, so an unaffordable move can't be aimed.
+func request_aim() -> bool:
 	if not _input_unlocked:
-		return
-	var cost := _get_skill_cost(_current_skill_id)
-	if cost > _active_ap:
+		return false
+	if _step == Step.TARGET_AIM:
+		return true
+	var skill := _current_skill()
+	if skill.is_empty() or int(skill.get("ap_cost", 0)) > int(_active_actor().get("ap", 0)):
 		_play_sfx("dry_fire")
-		_readout_label.text = tr("COMBAT_NOT_ENOUGH_AP")
-		return
+		_readout_label.text = _t("COMBAT_NOT_ENOUGH_AP")
+		return false
 	_play_sfx("hammer_clack")
 	set_step(Step.TARGET_AIM)
+	return true
 
 
-func _on_commit_pressed() -> void:
-	if not _input_unlocked:
+func request_commit() -> void:
+	if not _input_unlocked or _step != Step.TARGET_AIM:
 		return
 	_play_sfx("hammer_clack")
-	if _commit_btn != null and _commit_btn.has_method("play_tactile_press"):
-		_commit_btn.call("play_tactile_press")
 	confirm_action_pressed.emit()
 
 
-func _on_back_pressed() -> void:
+func request_back() -> void:
+	if not _input_unlocked:
+		return
 	_play_sfx("revolver_tick")
 	set_step(Step.MOVE_SELECT)
 
 
-func _get_skill_cost(skill_id: String) -> int:
-	if _last_engine_ref == null:
-		return 0
-	var active := _last_engine_ref.get_combatant(_last_engine_ref.get_active_combatant_id())
-	for s in active.get("skills", []):
-		if String(s["id"]) == skill_id:
-			return int(s.get("ap_cost", 0))
-	return 0
+func select_skill_index(index: int) -> void:
+	var skills: Array = _active_actor().get("skills", [])
+	if not _input_unlocked or index < 0 or index >= skills.size():
+		return
+	_play_sfx("revolver_tick")
+	_current_skill_id = String(skills[index]["id"])
+	set_step(Step.MOVE_SELECT)
+	skill_selected.emit(_current_skill_id)
+	_refresh_skills()
+
+
+func step_skill(direction: int) -> void:
+	var ids: Array = _active_actor().get("skills", []).map(func(s: Dictionary) -> String: return String(s["id"]))
+	if not ids.is_empty():
+		select_skill_index(posmod(ids.find(_current_skill_id) + direction, ids.size()))
+
+
+func _on_skill_button_clicked(index: int) -> void:
+	var btn := _skill_buttons[index]
+	if _step == Step.MOVE_SELECT and String(btn.get_meta("skill_id", "")) == _current_skill_id:
+		request_aim()  # second tap
+	else:
+		select_skill_index(index)
+	# The press animation ends at full opacity; put the dimming back
+	var press: Tween = btn.get("press_tween")
+	if is_instance_valid(press) and press.is_valid():
+		press.finished.connect(_update_step_ui)
 
 
 func step_target(direction: int) -> void:
-	if _last_engine_ref == null:
+	if not _input_unlocked or _engine == null:
 		return
-	var enemies := _last_engine_ref.get_living_by_faction("enemy")
-	if enemies.is_empty():
+	var skill := _current_skill()
+	var ids: Array = _engine.get_valid_targets(skill).map(func(c: Dictionary) -> String: return String(c["id"]))
+	if ids.size() < 2 or not String(skill.get("target_mode", "")).begins_with("single_"):
 		return
-	var idx := 0
-	for i in range(enemies.size()):
-		if String(enemies[i]["id"]) == _selected_target_id:
-			idx = i
-			break
-	idx = posmod(idx + direction, enemies.size())
-	_selected_target_id = String(enemies[idx]["id"])
-	_play_sfx("revolver_tick")
-	target_selected.emit(_selected_target_id)
-	refresh_state(_last_engine_ref, _current_skill_id, _selected_target_id, _input_unlocked)
+	_select_target(ids[posmod(ids.find(_selected_target_id) + direction, ids.size())])
 
 
-# ============================================================================
-# State Refresh & Data Binding
-# ============================================================================
-
-func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_target_id: String, input_unlocked: bool) -> void:
-	_last_engine_ref = engine
-	_current_skill_id = selected_skill_id
-	_selected_target_id = selected_target_id
-	_input_unlocked = input_unlocked
-
-	_round_label.text = "★ ANSIBLE // ROUND %d" % int(engine.state.get("round", 1))
-
-	var active_id := engine.get_active_combatant_id()
-	var active := engine.get_combatant(active_id)
-	var outcome := String(engine.state.get("outcome", "ongoing"))
-
-	# Update CTB Turn Queue
-	_refresh_turn_queue(engine)
-
-	# Update Squad Ledger
-	_refresh_squad_ledger(engine)
-
-	# Update Enemy Overhead Plates
-	_refresh_enemy_plates(engine)
-
-	# Handle Outcome / Slide State
-	if outcome != "ongoing":
-		_slide_command_panel(false)
-		_enemy_banner.visible = false
-		return
-
-	if active.is_empty() or String(active["faction"]) != "player" or not input_unlocked:
-		_slide_command_panel(false)
-		_enemy_banner.visible = not active.is_empty()
-		if not active.is_empty():
-			if String(active["faction"]) == "enemy":
-				_enemy_banner_label.text = "☠ OUTLAW TURN — %s TAKING AIM!" % String(active["name"]).to_upper()
-			else:
-				_enemy_banner_label.text = "★ %s EXECUTING ACTION..." % String(active["name"]).to_upper()
-		return
-
-	# Player active turn
-	_slide_command_panel(true)
-	_enemy_banner.visible = false
-
-	# Active Drifter Info
-	_actor_name_label.text = String(active["name"]).to_upper()
-	_actor_role_label.text = "%s // %s" % [String(active.get("species_label", "HUMAN")), String(active.get("role_label", "GUNSLINGER"))]
-
-	# AP Gauge & Audio Ratchet
-	var cur_ap := int(active.get("ap", 0))
-	var max_ap := int(active.get("max_ap", 5))
-	_active_ap = cur_ap
-	_cylinder_gauge.call("set_ap", cur_ap, max_ap)
-	if _last_ap != -1 and cur_ap != _last_ap:
-		_play_sfx("cylinder_ratchet_%d" % clampi(cur_ap, 1, 5))
-	_last_ap = cur_ap
-
-	# Bind Skills
-	_refresh_skills(active)
-	_update_step_ui()
-
-
-func _slide_command_panel(open: bool) -> void:
-	if _command_slider == null:
-		return
-	var is_open: bool = bool(_command_slider.get("is_open"))
-	if is_open == open:
-		return
-	if open:
-		_play_sfx("drawer_slide")
-		_command_slider.call("slide_in", true)
-	else:
-		_play_sfx("drawer_slide")
-		_command_slider.call("slide_out", true)
-
-
-func _refresh_turn_queue(engine: BattleEngine) -> void:
-	var upcoming := engine.get_upcoming_turn_ids(6)
-
-	# 1. Vertical Queue
-	for child in _turn_queue_vbox.get_children():
-		child.queue_free()
-	# 2. Horizontal Ticker
-	for child in _turn_ticker_hbox.get_children():
-		child.queue_free()
-
-	for i in range(upcoming.size()):
-		var cid := upcoming[i]
-		var c := engine.get_combatant(cid)
-		if c.is_empty():
-			continue
-
-		var is_first := (i == 0)
-		var is_player := String(c.get("faction")) == "player"
-
-		# Vertical row
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		_turn_queue_vbox.add_child(row)
-
-		var bar := ColorRect.new()
-		bar.custom_minimum_size = Vector2(3, 16)
-		bar.color = SIC.palette()["primary"] if is_player else SIC.palette()["danger"]
-		row.add_child(bar)
-
-		var name_lbl := Label.new()
-		name_lbl.text = ("▶ " if is_first else "") + String(c["name"]).split(" ")[0].to_upper()
-		name_lbl.add_theme_font_size_override("font_size", 10)
-		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_lbl)
-
-		# Live AV preview on selected move
-		var av_lbl := Label.new()
-		av_lbl.text = "AV %d" % int(10000 / maxi(1, int(c.get("speed", 10))))
-		av_lbl.add_theme_font_size_override("font_size", 9)
-		av_lbl.add_theme_color_override("font_color", SIC.palette()["text_secondary"])
-		row.add_child(av_lbl)
-
-		if not is_player:
-			var badge := SIC.FoeBadge.new()
-			badge.active = true
-			row.add_child(badge)
-
-		# Horizontal Chip
-		var chip := SIC.StarlightInkPanel.new()
-		chip.custom_minimum_size = Vector2(70, 28)
-		_turn_ticker_hbox.add_child(chip)
-
-		var chip_hb := HBoxContainer.new()
-		chip_hb.set_anchors_preset(Control.PRESET_FULL_RECT)
-		chip_hb.offset_left = 4
-		chip_hb.offset_right = -4
-		chip_hb.add_theme_constant_override("separation", 4)
-		chip.add_child(chip_hb)
-
-		var t_lbl := Label.new()
-		t_lbl.text = String(c["name"]).split(" ")[0].substr(0, 4).to_upper()
-		t_lbl.add_theme_font_size_override("font_size", 10)
-		chip_hb.add_child(t_lbl)
-
-
-func _refresh_squad_ledger(engine: BattleEngine) -> void:
-	for child in _squad_vbox.get_children():
-		child.queue_free()
-	for child in _squad_compact_vbox.get_children():
-		child.queue_free()
-
-	var active_id := engine.get_active_combatant_id()
-	for c in engine.state.get("combatants", []):
-		if String(c["faction"]) != "player":
-			continue
-
-		var is_active := (String(c["id"]) == active_id)
-		var hbar := SIC.HoloShieldBar.new()
-		hbar.setup(String(c["name"]), false, is_active)
-		hbar.set_stats(int(c["hp"]), int(c["max_hp"]), int(c.get("shield", 0)))
-		_squad_vbox.add_child(hbar)
-
-		# Status pills under HP bar
-		var st_hb := HBoxContainer.new()
-		st_hb.add_theme_constant_override("separation", 4)
-		_squad_vbox.add_child(st_hb)
-		for st in c.get("statuses", []):
-			if int(st.get("turns_remaining", 0)) > 0:
-				var pill := SIC.StatusPillWidget.new()
-				pill.setup(String(st["kind"]))
-				pill.set_turns(int(st["turns_remaining"]))
-				st_hb.add_child(pill)
-
-		# Compact strip row
-		var c_row := HBoxContainer.new()
-		c_row.add_theme_constant_override("separation", 4)
-		_squad_compact_vbox.add_child(c_row)
-
-		var c_name := Label.new()
-		c_name.text = String(c["name"]).split(" ")[0].substr(0, 3).to_upper()
-		c_name.add_theme_font_size_override("font_size", 9)
-		c_row.add_child(c_name)
-
-		var c_bar := ProgressBar.new()
-		c_bar.custom_minimum_size = Vector2(60, 6)
-		c_bar.max_value = int(c["max_hp"])
-		c_bar.value = int(c["hp"])
-		c_bar.show_percentage = false
-		c_row.add_child(c_bar)
-
-
-func _refresh_skills(active: Dictionary) -> void:
-	var skills: Array = active.get("skills", [])
-	var cur_ap: int = int(active.get("ap", 0))
-	var selected_found: bool = false
-
-	for i in range(_skill_buttons.size()):
-		var btn := _skill_buttons[i]
-		for conn in btn.pressed.get_connections():
-			btn.pressed.disconnect(conn["callable"])
-
-		if i < skills.size():
-			var s: Dictionary = skills[i]
-			var sid := String(s["id"])
-			var cost := int(s.get("ap_cost", 0))
-			var affordable := (cost <= cur_ap)
-			btn.visible = true
-			btn.disabled = not affordable
-			btn.set_meta("skill_id", sid)
-
-			var cost_tag := "FREE" if cost == 0 else ("%d AP" % cost)
-			btn.text = "[%d] %s  (%s)" % [i + 1, String(s["name"]).to_upper(), cost_tag]
-			btn.call("set_active", sid == _current_skill_id)
-
-			btn.pressed.connect(func() -> void:
-				_on_skill_button_clicked(sid, s)
-			)
-
-			if sid == _current_skill_id:
-				selected_found = true
-				_readout_label.text = String(s.get("description", ""))
-		else:
-			btn.visible = false
-
-	if not selected_found and not skills.is_empty():
-		_current_skill_id = String(skills[0]["id"])
-		_readout_label.text = String(skills[0].get("description", ""))
-
-
-func _on_skill_button_clicked(sid: String, skill_data: Dictionary) -> void:
-	if sid == _current_skill_id and _step == Step.MOVE_SELECT:
-		# Second tap advances to Step 2
-		_on_aim_pressed()
-		return
-
-	_current_skill_id = sid
-	_readout_label.text = String(skill_data.get("description", ""))
-	_play_sfx("revolver_tick")
-	skill_selected.emit(sid)
-	_update_step_ui()
-
-
-# ============================================================================
-# Enemy Overhead Plates & Touch Swarm Ergonomics
-# ============================================================================
-
-func _refresh_enemy_plates(engine: BattleEngine) -> void:
-	for c in engine.state.get("combatants", []):
-		if String(c["faction"]) != "enemy":
-			continue
-		var cid := String(c["id"])
-		var plate: Control
-		if _enemy_plates.has(cid):
-			plate = _enemy_plates[cid]
-		else:
-			plate = _create_enemy_plate(c)
-			_enemy_plates[cid] = plate
-
-		plate.visible = bool(c.get("alive", false))
-		if plate.visible:
-			_update_enemy_plate_content(plate, c, cid == _selected_target_id)
-
-
-func _create_enemy_plate(c: Dictionary) -> Control:
-	var cid := String(c["id"])
-	var plate := SIC.StarlightInkPanel.new()
-	plate.name = "EnemyPlate_" + cid
-	plate.custom_minimum_size = Vector2(120, 48) # Minimum 48dp touch hit-slop
-	plate.mouse_filter = Control.MOUSE_FILTER_STOP
-	_enemy_plates_layer.add_child(plate)
-
-	plate.gui_input.connect(func(event: InputEvent) -> void:
-		_on_enemy_plate_gui_input(event, cid, c)
-	)
-	plate.mouse_entered.connect(func() -> void:
-		_show_inspect_popup(c, plate.global_position)
-	)
-	plate.mouse_exited.connect(func() -> void:
-		_hide_inspect_popup()
-	)
-	return plate
-
-
-func _update_enemy_plate_content(plate: Control, c: Dictionary, is_targeted: bool) -> void:
-	for ch in plate.get_children():
-		ch.queue_free()
-
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.offset_left = 6
-	vb.offset_right = -6
-	vb.offset_top = 4
-	vb.offset_bottom = -4
-	vb.add_theme_constant_override("separation", 2)
-	plate.add_child(vb)
-
-	var name_lbl := Label.new()
-	name_lbl.text = ("◎ " if is_targeted else "") + String(c["name"]).to_upper()
-	name_lbl.add_theme_font_size_override("font_size", 10)
-	name_lbl.add_theme_color_override("font_color", SIC.palette()["primary"] if is_targeted else SIC.palette()["text_primary"])
-	vb.add_child(name_lbl)
-
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(100, 6)
-	bar.max_value = int(c["max_hp"])
-	bar.value = int(c["hp"])
-	bar.show_percentage = false
-	vb.add_child(bar)
-
-
-func _on_enemy_plate_gui_input(event: InputEvent, cid: String, c_data: Dictionary) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				# Start long-press timer (~350ms)
-				var t := get_tree().create_timer(0.35)
-				_long_press_timers[cid] = t
-				t.timeout.connect(func() -> void:
-					if _long_press_timers.get(cid) == t:
-						_show_inspect_popup(c_data, _enemy_plates[cid].global_position)
-				)
-			else:
-				# Released: tap/click selection
-				_long_press_timers.erase(cid)
-				_hide_inspect_popup()
-				_on_enemy_plate_clicked(cid)
-
-
-func _on_enemy_plate_clicked(cid: String) -> void:
+func _select_target(cid: String) -> void:
 	_selected_target_id = cid
 	_play_sfx("revolver_tick")
 	target_selected.emit(cid)
-	if _step == Step.MOVE_SELECT:
-		set_step(Step.TARGET_AIM)
-	if _last_engine_ref != null:
-		refresh_state(_last_engine_ref, _current_skill_id, _selected_target_id, _input_unlocked)
+	_refresh_enemy_plates()
 
 
-func _show_inspect_popup(c: Dictionary, screen_pos: Vector2) -> void:
-	_inspect_title.text = "%s [%s]" % [String(c["name"]).to_upper(), String(c.get("faction", "ENEMY")).to_upper()]
-	var intent_desc: String = String(c.get("pending_intent", "Guarding position"))
-	_inspect_body.text = "HP: %d/%d  Shield: %d\nPending Intent: %s" % [
-		int(c["hp"]), int(c["max_hp"]), int(c.get("shield", 0)), intent_desc
-	]
-	_inspect_popup.position = screen_pos + Vector2(0, 52)
+# ============================================================================
+# State
+# ============================================================================
+
+func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_target_id: String, input_unlocked: bool) -> void:
+	_engine = engine
+	_current_skill_id = selected_skill_id
+	_selected_target_id = selected_target_id
+	_input_unlocked = input_unlocked
+	_round_label.text = "★ " + _t("COMBAT_ROUND", {"round": int(engine.state.get("round", 1))})
+	_refresh_turn_queue()
+	_refresh_squad_ledger()
+	_refresh_enemy_plates()
+
+	var active := _active_actor()
+	var ongoing := String(engine.state.get("outcome", "ongoing")) == "ongoing" and not active.is_empty()
+	var players_turn := ongoing and String(active["faction"]) == "player"
+	_slide_command_panel(players_turn and input_unlocked)
+	_compact_dispatch.visible = _is_compact() and ongoing and not (players_turn and input_unlocked)
+	if not players_turn or not input_unlocked:
+		return
+
+	_actor_name_label.text = String(active["name"]).to_upper()
+	_actor_role_label.text = "%s · %s" % [String(active.get("species_label", "")), String(active.get("role_label", ""))]
+	var ap := int(active.get("ap", 0))
+	_cylinder_gauge.call("set_ap", ap, int(active.get("max_ap", 5)))
+	var actor_id := String(active["id"])
+	if int(_last_ap.get(actor_id, ap)) != ap:
+		_play_sfx("cylinder_ratchet_%d" % clampi(ap, 1, 5))
+	_last_ap[actor_id] = ap
+	_refresh_skills()
+
+
+func _slide_command_panel(open: bool) -> void:
+	if bool(_command_slider.get("is_open")) == open:
+		return
+	_play_sfx("drawer_slide")
+	_command_slider.call("slide_in" if open else "slide_out", true)
+
+
+## Share of the screen the open drawer hides. Only the Compact drawer reaches up to the fight.
+func get_covered_right() -> float:
+	if not _is_compact() or not bool(_command_slider.get("is_open")) or _root.size.x <= 0.0:
+		return 0.0
+	return (_command_slider.size.x + 12.0) / _root.size.x
+
+
+func _refresh_skills() -> void:
+	var skills: Array = _active_actor().get("skills", [])
+	for i in range(_skill_buttons.size()):
+		var btn := _skill_buttons[i]
+		btn.visible = i < skills.size()
+		if not btn.visible:
+			continue
+		var s: Dictionary = skills[i]
+		var cost := int(s.get("ap_cost", 0))
+		btn.set_meta("skill_id", String(s["id"]))
+		btn.set_meta("ap_cost", cost)
+		var cost_tag := _t("COMBAT_FREE") if cost == 0 else _t("COMBAT_AP_COST", {"ap": cost})
+		btn.text = "%d  %s  · %s" % [i + 1, _t(String(s["name"])), cost_tag]
+		btn.call("set_active", String(s["id"]) == _current_skill_id)
+	_readout_label.text = _t(String(_current_skill().get("description", "")))
+	_update_step_ui()
+
+
+func _refresh_turn_queue() -> void:
+	_clear(_turn_queue_vbox)
+	_clear(_turn_ticker_hbox)
+	var upcoming := _engine.get_upcoming_turn_ids(6)
+	for i in range(upcoming.size()):
+		var c := _engine.get_combatant(upcoming[i])
+		var foe := String(c["faction"]) == "enemy"
+		var short := String(c["name"]).split(" ")[0].to_upper()
+		var ink := "danger" if foe else "text_primary"
+
+		var row := _box(HBoxContainer.new(), 6)
+		_turn_queue_vbox.add_child(row)
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(3, 16)
+		bar.color = SIC.palette()["danger" if foe else "primary"]
+		row.add_child(bar)
+		var name_lbl := _label("MicroChrome", ink)
+		name_lbl.text = ("▶ " if i == 0 else "") + short
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_lbl)
+		if foe:
+			row.add_child(SIC.FoeBadge.new())
+
+		var chip := _label("MicroChrome", ink)
+		chip.text = ("▶" if i == 0 else "") + ("◆" if foe else "") + short.substr(0, 4)
+		_turn_ticker_hbox.add_child(chip)
+
+
+func _refresh_squad_ledger() -> void:
+	_clear(_squad_vbox)
+	_clear(_squad_compact_vbox)
+	var active_id := _engine.get_active_combatant_id()
+	for c in _engine.state.get("combatants", []):
+		if String(c["faction"]) != "player":
+			continue
+		var is_active := String(c["id"]) == active_id
+		var card := _box(VBoxContainer.new(), 3)
+		card.name = "SquadCard_" + String(c["id"])
+		_squad_vbox.add_child(card)
+		var hbar := SIC.HoloShieldBar.new()
+		hbar.custom_minimum_size.x = 260
+		hbar.setup(String(c["name"]), false, is_active)
+		hbar.set_stats(int(c["hp"]), int(c["max_hp"]), int(c.get("shield", 0)))
+		card.add_child(hbar)
+		var pills := _box(HBoxContainer.new(), 4)
+		for st in _live_statuses(c):
+			var pill := SIC.StatusPillWidget.new()
+			pill.setup(String(st["kind"]).capitalize())
+			pill.set_turns(int(st["turns_remaining"]))
+			pills.add_child(pill)
+		if pills.get_child_count() > 0:
+			card.add_child(pills)
+		else:
+			pills.free()
+
+		var row := _box(HBoxContainer.new(), 6)
+		_squad_compact_vbox.add_child(row)
+		var name_lbl := _label("MicroChrome", "primary" if is_active else "text_primary")
+		name_lbl.text = String(c["name"]).substr(0, 4).to_upper()
+		name_lbl.custom_minimum_size.x = 44
+		row.add_child(name_lbl)
+		row.add_child(_hp_track(c, 70))
+	# Every child must let taps through to the strip
+	for ctl in _squad_compact_vbox.find_children("*", "Control", true, false) + _squad_vbox.find_children("*", "Control", true, false):
+		ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+static func _live_statuses(c: Dictionary) -> Array:
+	return c.get("statuses", []).filter(func(st: Dictionary) -> bool: return int(st.get("turns_remaining", 0)) > 0)
+
+
+static func _status_text(c: Dictionary) -> String:
+	var out: PackedStringArray = []
+	for st in _live_statuses(c):
+		out.append("%s %dT" % [_t(String(st["kind"]).capitalize()), int(st["turns_remaining"])])
+	return "  ".join(out)
+
+
+func _hp_track(c: Dictionary, width: float) -> Control:
+	var track := SIC.HoloShieldTrack.new()
+	track.custom_minimum_size.x = width
+	track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_set_track(track, c)
+	return track
+
+
+static func _set_track(track: Control, c: Dictionary) -> void:
+	track.set("hp", int(c["hp"]))
+	track.set("hp_max", int(c["max_hp"]))
+	track.set("shield", int(c.get("shield", 0)))
+	track.call("refresh")
+
+
+# ============================================================================
+# Enemy nameplates
+# ============================================================================
+
+func _refresh_enemy_plates() -> void:
+	for c in _engine.state.get("combatants", []):
+		if String(c["faction"]) != "enemy":
+			continue
+		var cid := String(c["id"])
+		if not _enemy_plates.has(cid):
+			_enemy_plates[cid] = _create_enemy_plate(cid)
+		var plate: Control = _enemy_plates[cid]
+		plate.set_meta("alive", bool(c["alive"]))
+		plate.visible = bool(c["alive"])
+		var targeted := cid == _selected_target_id and _input_unlocked
+		var name_lbl: Label = plate.find_child("PlateName", true, false)
+		name_lbl.text = ("◎ " if targeted else "") + String(c["name"]).to_upper()
+		_set_ink(name_lbl, "primary" if targeted else "text_primary")
+		_set_track(plate.find_child("PlateTrack", true, false), c)
+		var status_lbl: Label = plate.find_child("PlateStatus", true, false)
+		status_lbl.text = _status_text(c)
+		status_lbl.visible = status_lbl.text != ""
+
+
+func _create_enemy_plate(cid: String) -> Control:
+	var plate := _panel(10, 5)
+	plate.name = "EnemyPlate_" + cid
+	plate.custom_minimum_size = Vector2(120, SIC.MIN_TOUCH)
+	_enemy_plates_layer.add_child(plate)
+	var vb := _box(VBoxContainer.new(), 3)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	plate.add_child(vb)
+	var name_lbl := _label("MicroChrome")
+	name_lbl.name = "PlateName"
+	vb.add_child(name_lbl)
+	var track := _hp_track(_engine.get_combatant(cid), 100)
+	track.name = "PlateTrack"
+	vb.add_child(track)
+	var status_lbl := _label("MicroChrome", "danger")
+	status_lbl.name = "PlateStatus"
+	vb.add_child(status_lbl)
+	plate.gui_input.connect(_on_enemy_plate_gui_input.bind(cid))
+	plate.mouse_entered.connect(func() -> void:
+		if ResponsiveLayout.current_input_mode != ResponsiveLayout.InputMode.TOUCH:
+			show_inspect(cid)
+	)
+	plate.mouse_exited.connect(_hide_inspect_popup)
+	return plate
+
+
+## Tap to target. A hold (~350ms) inspects instead, and its release doesn't target.
+func _on_enemy_plate_gui_input(event: InputEvent, cid: String) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if event.pressed:
+		_held_plate_id = cid
+		get_tree().create_timer(LONG_PRESS_SEC).timeout.connect(func() -> void:
+			if _held_plate_id == cid:
+				_held_plate_id = ""
+				show_inspect(cid)
+		)
+	elif _held_plate_id == cid:
+		_held_plate_id = ""
+		_hide_inspect_popup()
+		_on_enemy_plate_clicked(cid)
+	else:
+		_hide_inspect_popup()
+
+
+func _on_enemy_plate_clicked(cid: String) -> void:
+	if not _input_unlocked:
+		return
+	var valid := _engine.get_valid_targets(_current_skill()).any(func(c: Dictionary) -> bool: return String(c["id"]) == cid)
+	if not valid:
+		_play_sfx("dry_fire")
+		return
+	if request_aim():
+		_select_target(cid)
+
+
+func show_inspect(cid: String) -> void:
+	var c := _engine.get_combatant(cid) if _engine != null else {}
+	if c.is_empty():
+		return
+	_inspect_title.text = String(c["name"]).to_upper()
+	var lines: PackedStringArray = [_t("COMBAT_INSPECT_HP", {"hp": int(c["hp"]), "max": int(c["max_hp"])})]
+	if int(c.get("shield", 0)) > 0:
+		lines.append(_t("COMBAT_INSPECT_SHIELD", {"shield": int(c["shield"])}))
+	for st in _live_statuses(c):
+		lines.append("%s · %dT" % [_t(String(st["kind"]).capitalize()), int(st["turns_remaining"])])
+	_inspect_body.text = "\n".join(lines)
 	_inspect_popup.visible = true
+	_inspect_popup.reset_size()
+	var plate: Control = _enemy_plates.get(cid)
+	if plate != null:
+		var spot := plate.position + Vector2(0.0, plate.size.y + 4.0)
+		_inspect_popup.position = spot.clamp(Vector2.ZERO, (_root.size - _inspect_popup.size).max(Vector2.ZERO))
 
 
 func _hide_inspect_popup() -> void:
-	if _inspect_popup != null:
-		_inspect_popup.visible = false
+	_inspect_popup.visible = false
 
 
 func update_enemy_plate_positions(camera: Camera3D, actors: Dictionary) -> void:
 	if camera == null:
 		return
-	for cid in _enemy_plates.keys():
+	var placed: Array[Rect2] = []
+	var ids := _enemy_plates.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool: return a == _selected_target_id and b != a)  # the target keeps its spot
+	for cid in ids:
 		var plate: Control = _enemy_plates[cid]
-		if not plate.visible or not actors.has(cid):
-			continue
-		var actor: Node3D = actors[cid]
-		var world_p: Vector3 = actor.call("get_head_world_position")
-		if camera.is_position_behind(world_p):
+		if not actors.has(cid) or not is_instance_valid(actors[cid]):
 			plate.visible = false
 			continue
-		var screen_p := camera.unproject_position(world_p)
-		plate.position = screen_p - Vector2(plate.size.x * 0.5, plate.size.y + 12.0)
+		var head: Vector3 = actors[cid].get_head_world_position()
+		plate.visible = bool(plate.get_meta("alive", false)) and not camera.is_position_behind(head)
+		if not plate.visible:
+			continue
+		var spot := _to_hud(camera.unproject_position(head)) - Vector2(plate.size.x * 0.5, plate.size.y + 12.0)
+		var width := _root.size.x * (1.0 - get_covered_right())
+		var room := Rect2(0.0, 62.0, maxf(0.0, width - plate.size.x), maxf(0.0, _root.size.y - plate.size.y - 62.0))
+		if _input_unlocked:
+			spot = _clear_spot(Rect2(spot.clamp(room.position, room.end), plate.size), placed, room)  # a target stays tappable
+			placed.append(Rect2(spot, plate.size))
+		else:
+			plate.visible = room.has_point(spot)  # close-ups push plates under the top bar
+		plate.position = spot
+
+
+## The nearest place above, or failing that below, that no other plate takes.
+static func _clear_spot(rect: Rect2, placed: Array[Rect2], room: Rect2) -> Vector2:
+	for direction in [-1.0, 1.0]:
+		var r := rect
+		for _i in range(placed.size()):
+			for other in placed:
+				if r.intersects(other):
+					r.position.y = other.position.y - r.size.y if direction < 0.0 else other.end.y
+		if r.position.y >= room.position.y and r.position.y <= room.end.y and not placed.any(func(o: Rect2) -> bool: return r.intersects(o)):
+			return r.position
+	return rect.position
+
+
+## The camera projects into the viewport; the HUD starts inside the safe area.
+func _to_hud(viewport_pos: Vector2) -> Vector2:
+	return viewport_pos - _root.global_position
 
 
 # ============================================================================
-# Modals & Battle End (<= 88% height cap)
+# Modals
 # ============================================================================
 
-func _on_settings_pressed() -> void:
+func is_modal_open() -> bool:
+	return is_instance_valid(_modal_presenter.get("current_modal"))
+
+
+func close_modal() -> void:
+	_modal_presenter.call("close_current")
+
+
+func open_settings() -> void:
+	if is_modal_open():
+		return
 	_play_sfx("drawer_slide")
+	var modal: Control = (load(SETTINGS_SCENE) as PackedScene).instantiate()
+	(modal.get_node("DimmerRect") as Control).visible = false  # the presenter has its own
+	_modal_presenter.call("present", modal)
+	var body: Control = modal.get_node("CenterContainer/PanelContainer")
+	var fit := func() -> void: modal.custom_minimum_size = body.get_combined_minimum_size()
+	body.minimum_size_changed.connect(fit)
+	fit.call()
+	modal.connect("closed", close_modal)
 	settings_opened.emit()
-	var modal_scene := load("res://scenes/SettingsModal.tscn") as PackedScene
-	if modal_scene != null:
-		var modal: Control = modal_scene.instantiate()
-		_modal_presenter.call("present", modal)
-		if modal.has_signal("closed"):
-			modal.connect("closed", func() -> void:
-				_modal_presenter.call("close_current")
-			)
 
 
 func show_battle_end(outcome: String, scrap: int, holo_data: int) -> void:
 	_slide_command_panel(false)
-	_enemy_banner.visible = false
-
-	var end_panel := SIC.StarlightInkPanel.new()
-	end_panel.name = "BattleEndPanel"
-	end_panel.custom_minimum_size = Vector2(400, 220)
-
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.offset_left = 16
-	vb.offset_right = -16
-	vb.offset_top = 16
-	vb.offset_bottom = -16
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 10)
-	end_panel.add_child(vb)
-
-	var title := Label.new()
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.text = tr("UI_BANNER_BOUNTY") if outcome == "victory" else tr("UI_BANNER_DEFEAT")
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", SIC.palette()["primary"] if outcome == "victory" else SIC.palette()["danger"])
-	vb.add_child(title)
-
-	var body := Label.new()
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.text = "Salvage Recovered:\n+%d Scrap  |  +%d Holo-Data" % [scrap, holo_data]
-	body.add_theme_font_size_override("font_size", 13)
-	vb.add_child(body)
-
-	var restart_btn := SIC.StarlightInkButton.new()
-	restart_btn.text = tr("COMBAT_RIDE_AGAIN")
-	restart_btn.custom_minimum_size = Vector2(240, 44)
-	restart_btn.pressed.connect(func() -> void:
-		_modal_presenter.call("close_current")
-		restart_battle_pressed.emit()
+	_compact_dispatch.visible = false
+	var won := outcome == "victory"
+	_present_notice(
+		"BattleEndPanel",
+		"UI_BANNER_BOUNTY" if won else "UI_BANNER_DEFEAT",
+		"primary" if won else "danger",
+		_t("COMBAT_SALVAGE", {"scrap": scrap, "holo": holo_data}),
+		"COMBAT_RIDE_AGAIN",
+		restart_battle_pressed
 	)
-	vb.add_child(restart_btn)
-
-	_modal_presenter.call("present", end_panel)
 
 
 func hide_battle_end() -> void:
-	if _modal_presenter != null:
-		_modal_presenter.call("close_current")
+	close_modal()
 
 
 func set_boot_gate_visible(active: bool, reason: String = "") -> void:
 	if not active:
-		_modal_presenter.call("close_current")
+		close_modal()
 		return
-
-	var gate_panel := SIC.StarlightInkPanel.new()
-	gate_panel.name = "BootGatePanel"
-	gate_panel.custom_minimum_size = Vector2(420, 200)
-
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.offset_left = 16
-	vb.offset_right = -16
-	vb.offset_top = 16
-	vb.offset_bottom = -16
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 10)
-	gate_panel.add_child(vb)
-
-	var title := Label.new()
-	title.text = tr("COMBAT_CONNECTION_REQUIRED")
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", SIC.palette()["danger"])
-	vb.add_child(title)
-
-	var body := Label.new()
-	body.text = reason if reason != "" else "Unable to reach Ansible frontier servers."
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 12)
-	vb.add_child(body)
-
-	var retry_btn := SIC.StarlightInkButton.new()
-	retry_btn.text = tr("COMBAT_RETRY_CONNECTION")
-	retry_btn.custom_minimum_size = Vector2(200, 44)
-	retry_btn.pressed.connect(func() -> void:
-		_modal_presenter.call("close_current")
-		retry_connection_pressed.emit()
+	_present_notice(
+		"BootGatePanel",
+		"COMBAT_CONNECTION_REQUIRED",
+		"danger",
+		reason if reason != "" else _t("COMBAT_NO_SERVER"),
+		"COMBAT_RETRY_CONNECTION",
+		retry_connection_pressed
 	)
-	vb.add_child(retry_btn)
 
-	_modal_presenter.call("present", gate_panel)
 
+func _present_notice(panel_name: String, title_key: String, title_ink: String, body: String, button_key: String, done: Signal) -> void:
+	var panel := _panel(24, 20)
+	panel.name = panel_name
+	panel.custom_minimum_size.x = 420
+	var vb := _box(VBoxContainer.new(), 14)
+	panel.add_child(vb)
+	var body_lbl := _label("BodySans")
+	body_lbl.text = body
+	body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for lbl in [_label("HeaderSlab", title_ink, title_key), body_lbl]:
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(lbl)
+	var btn := _button(button_key, Vector2(240, 48), func() -> void:
+		close_modal()
+		done.emit()
+	)
+	btn.focus_mode = Control.FOCUS_ALL
+	vb.add_child(btn)
+	_modal_presenter.call("present", panel)
+	btn.grab_focus()
+
+
+# ============================================================================
+# Readouts and popups
+# ============================================================================
 
 func set_camera_label(label: String) -> void:
-	if _cam_badge != null:
-		_cam_badge.text = label
+	_cam_badge.text = label
 
 
 func set_network_label(label: String) -> void:
-	if _net_badge != null:
-		_net_badge.text = label
+	_net_badge.text = label
 
 
 func set_palette_label(preset_name: String) -> void:
-	if _palette_btn != null:
-		_palette_btn.text = "[R] " + preset_name.to_upper()
+	_palette_btn.text = "[R] " + preset_name
 
 
 func set_dispatch(msg: String) -> void:
-	if _dispatch_label != null:
-		_dispatch_label.text = msg
+	_dispatch_label.text = msg
+	_compact_dispatch_label.text = msg
+	_compact_dispatch.reset_size()
 
 
 func spawn_floating_popup(camera: Camera3D, world_pos: Vector3, text: String, color: Color) -> void:
 	if camera == null or camera.is_position_behind(world_pos):
 		return
-	var screen_p := camera.unproject_position(world_pos)
-	var lbl := Label.new()
+	var lbl := _label("MonoTelemetry")
+	lbl.remove_meta("role")
 	lbl.text = text
 	lbl.add_theme_color_override("font_color", color)
 	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.08, 1.0))
-	lbl.add_theme_constant_override("outline_size", 4)
-	lbl.add_theme_font_size_override("font_size", 20)
-	lbl.position = Vector2(clampf(screen_p.x - 40.0, 30.0, 1150.0), maxf(120.0, screen_p.y - 15.0))
+	lbl.add_theme_constant_override("outline_size", 6)
+	lbl.add_theme_font_size_override("font_size", 24)
 	_popups_layer.add_child(lbl)
+	var spot := _to_hud(camera.unproject_position(world_pos)) - Vector2(lbl.size.x * 0.5, 15.0)
+	var top := 120.0 if not _is_compact() else 70.0
+	lbl.position = spot.clamp(Vector2(12.0, top), Vector2(maxf(12.0, _root.size.x - lbl.size.x - 12.0), maxf(top, _root.size.y - 40.0)))
 
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(lbl, "position:y", lbl.position.y - 60.0, 0.95).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if not AccessibilitySettings.reduced_motion:
+		tw.tween_property(lbl, "position:y", lbl.position.y - 60.0, 0.95).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lbl, "modulate:a", 0.0, 0.95).set_delay(0.2)
 	tw.chain().tween_callback(lbl.queue_free)

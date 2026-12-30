@@ -112,21 +112,6 @@ msgstr "Squad"
 msgid "COMBAT_COMMAND"
 msgstr "Command Deck"
 
-msgid "COMBAT_ATTACK"
-msgstr "Attack"
-
-msgid "COMBAT_SKILLS"
-msgstr "Skills"
-
-msgid "COMBAT_GUARD"
-msgstr "Guard"
-
-msgid "COMBAT_ITEM"
-msgstr "Item"
-
-msgid "COMBAT_FLEE"
-msgstr "Flee"
-
 msgid "COMBAT_PREV"
 msgstr "< Prev"
 
@@ -144,6 +129,42 @@ msgstr "Retry Connection"
 
 msgid "COMBAT_CONNECTION_REQUIRED"
 msgstr "Connection Required"
+
+msgid "COMBAT_ROUND"
+msgstr "Ansible · Round {round}"
+
+msgid "COMBAT_FREE"
+msgstr "Free"
+
+msgid "COMBAT_AP_COST"
+msgstr "{ap} AP"
+
+msgid "COMBAT_INSPECT_HP"
+msgstr "HP {hp}/{max}"
+
+msgid "COMBAT_INSPECT_SHIELD"
+msgstr "Holo-Shield {shield}"
+
+msgid "COMBAT_SALVAGE"
+msgstr "Salvage recovered: +{scrap} Scrap, +{holo} Holo-Data"
+
+msgid "COMBAT_NO_SERVER"
+msgstr "Unable to reach Ansible frontier servers."
+
+msgid "COMBAT_ATTACK"
+msgstr "Attack"
+
+msgid "COMBAT_SKILLS"
+msgstr "Skills"
+
+msgid "COMBAT_GUARD"
+msgstr "Guard"
+
+msgid "COMBAT_ITEM"
+msgstr "Item"
+
+msgid "COMBAT_FLEE"
+msgstr "Flee"
 
 msgid "COMBAT_SETTINGS"
 msgstr "Settings"
