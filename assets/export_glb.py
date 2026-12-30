@@ -218,6 +218,11 @@ def main():
                         expected_clips.append(st.name)
     expected_clips.sort()
 
+    # images that only stand in for another one in Blender's viewport
+    for node in (n for m in bpy.data.materials if m.node_tree for n in m.node_tree.nodes):
+        if node.type == "TEX_IMAGE" and node.image and "export_as" in node.image:
+            node.image = bpy.data.images[node.image["export_as"]]
+
     os.makedirs(os.path.dirname(out), exist_ok=True)
     export_kw = dict(
         filepath=out,

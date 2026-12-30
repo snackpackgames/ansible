@@ -24,6 +24,11 @@ const SHADER := preload("res://shaders/character_palette.gdshader")
 @export var colors: PackedColorArray = PackedColorArray()
 ## Material name -> region recoloured as a whole (e.g. "MS_Screen" -> "screen").
 @export var material_regions: Dictionary = {}
+## For characters with a trim map: where the outer band, inner band and dark line end, as a
+## share of the map's distance range.
+@export var trim_widths := Vector3.ZERO
+## Region whose texture is filtered smoothly (cloth grime); "" keeps crisp texels everywhere.
+@export var smooth_region := ""
 
 
 func index_of(region: String) -> int:
@@ -62,8 +67,9 @@ func recolor(painted: Color, region: int) -> Color:
 
 
 ## Swap every surface under `root` to the palette shader, keeping each source material's
-## textures. Returns the new materials (update them later with update_material()).
-func apply(root: Node, region_map: Texture2D) -> Array[ShaderMaterial]:
+## textures. Returns the new materials (update them later with update_material()). With a
+## trim map, the regions "trim_outer" and "trim_inner" colour the bands drawn from it.
+func apply(root: Node, region_map: Texture2D, trim_map: Texture2D = null) -> Array[ShaderMaterial]:
 	var made: Array[ShaderMaterial] = []
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -71,13 +77,15 @@ func apply(root: Node, region_map: Texture2D) -> Array[ShaderMaterial]:
 			var src := mi.get_active_material(s) as BaseMaterial3D
 			if src == null:
 				continue
-			var m := make_material(src, region_map)
+			var m := make_material(src, region_map, trim_map)
 			mi.set_surface_override_material(s, m)
 			made.append(m)
 	return made
 
 
-func make_material(source: BaseMaterial3D, region_map: Texture2D) -> ShaderMaterial:
+func make_material(
+	source: BaseMaterial3D, region_map: Texture2D, trim_map: Texture2D = null
+) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
 	m.resource_name = source.resource_name
@@ -89,6 +97,13 @@ func make_material(source: BaseMaterial3D, region_map: Texture2D) -> ShaderMater
 		m.set_shader_parameter("emission_energy", source.emission_energy_multiplier)
 	m.set_shader_parameter("region_map", region_map)
 	m.set_shader_parameter("region_override", index_of(String(material_regions.get(source.resource_name, ""))))
+	m.set_shader_parameter("smooth_region", index_of(smooth_region))
+	if trim_map != null and not material_regions.has(source.resource_name):
+		m.set_shader_parameter("trim_map", trim_map)
+		m.set_shader_parameter("trim_widths", trim_widths)
+		for region: String in ["trim_outer", "trim_inner"]:
+			m.set_shader_parameter(region, index_of(region))
+			m.set_shader_parameter(region + "_paint", reference[index_of(region)])
 	update_material(m)
 	return m
 

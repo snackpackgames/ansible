@@ -168,6 +168,10 @@ P = {
         "screen": "0f3436", "glow": "4fe0d6", "led_red": "e0485a", "led_green": "5be37a",
     },
     "trim": (0.018, 0.013),       # coat edge trim: magenta band at the edge, cyan band inside
+    # The trim and the pocket slits are lines about as thin as an atlas pixel, so painting them
+    # gives staircases. A trim map holds the distance to them instead (R = trimmed edge, G =
+    # slit; 1 = trim_range metres or more) and character_palette.gdshader draws them smoothly.
+    "trim_map_size": 1024, "trim_range": 0.08, "slit": 0.007,
     "pocket": ((0.25, 1.10), (0.29, 0.96)),  # (x, z) ends of the hip pocket slit (+X side)
     "emit_strength": 0.8,
     # recolourable palette regions, in ID order (the region map stores the ID per texel):
@@ -935,9 +939,11 @@ def unwrap_atlas(objs):
         o.select_set(False)
 
 
-def _samples(ob, size):
+def _samples(ob, size, spill=0.0):
     """Rasterise the object's UV triangles: atlas pixel index, 3D point, face normal and
-    polygon index for every covered pixel (screen faces skipped: they have their own map)."""
+    polygon index for every covered pixel (screen faces skipped: they have their own map).
+    `spill` also covers that many pixels around each triangle, continuing its plane; pixels
+    then come nearest triangle last, so plain assignment keeps the nearest."""
     me = ob.data
     me.calc_loop_triangles()
     uv = np.empty(len(me.loops) * 2)
@@ -946,14 +952,14 @@ def _samples(ob, size):
     co = np.array([tuple(ob.matrix_world @ v.co) for v in me.vertices])
     fn = np.array([tuple((ob.matrix_world.to_3x3() @ p.normal).normalized()) for p in me.polygons])
     skip = {i for i, s in enumerate(me.materials) if s and s.name == "MS_Screen"}
-    pix, pos, face = [], [], []
+    pix, pos, face, out = [], [], [], []
     for t in me.loop_triangles:
         if t.material_index in skip:
             continue
         L, V = list(t.loops), list(t.vertices)
         A, B, C = uv[L[0]], uv[L[1]], uv[L[2]]
-        x0, x1 = int(np.floor(min(A[0], B[0], C[0]))), int(np.ceil(max(A[0], B[0], C[0])))
-        y0, y1 = int(np.floor(min(A[1], B[1], C[1]))), int(np.ceil(max(A[1], B[1], C[1])))
+        x0, x1 = int(np.floor(min(A[0], B[0], C[0]) - spill)), int(np.ceil(max(A[0], B[0], C[0]) + spill))
+        y0, y1 = int(np.floor(min(A[1], B[1], C[1]) - spill)), int(np.ceil(max(A[1], B[1], C[1]) + spill))
         gx, gy = np.meshgrid(np.arange(max(x0, 0), min(x1, size)), np.arange(max(y0, 0), min(y1, size)))
         pts = np.stack([gx.ravel() + 0.5, gy.ravel() + 0.5], 1)
         v0, v1, v2 = B - A, C - A, pts - A
@@ -963,17 +969,24 @@ def _samples(ob, size):
         w1 = (v2[:, 0] * v1[1] - v1[0] * v2[:, 1]) / den
         w2 = (v0[0] * v2[:, 1] - v2[:, 0] * v0[1]) / den
         w0 = 1 - w1 - w2
-        ins = (w0 >= -0.02) & (w1 >= -0.02) & (w2 >= -0.02)
-        if not ins.any():
-            continue
+        if spill:  # pixels outside the triangle: weight times height over each edge
+            over = np.max([-w * abs(den) / np.linalg.norm(e) for w, e in
+                           ((w0, C - B), (w1, C - A), (w2, B - A))], axis=0)
+            ins = over <= spill
+            out.append(np.maximum(over[ins], 0.0))
+        else:
+            ins = (w0 >= -0.02) & (w1 >= -0.02) & (w2 >= -0.02)
         P3 = co[V]
         pos.append(w0[ins, None] * P3[0] + w1[ins, None] * P3[1] + w2[ins, None] * P3[2])
         pix.append((gy.ravel()[ins]) * size + gx.ravel()[ins])
         face.append(np.full(ins.sum(), t.polygon_index))
     if not pix:
         return None
-    face = np.concatenate(face)
-    return np.concatenate(pix), np.concatenate(pos), fn[face], face
+    pix, pos, face = np.concatenate(pix), np.concatenate(pos), np.concatenate(face)
+    if spill:
+        order = np.argsort(-np.concatenate(out), kind="stable")
+        pix, pos, face = pix[order], pos[order], face[order]
+    return pix, pos, fn[face], face
 
 
 def _shade(rgb, n, k=0.16):
@@ -996,12 +1009,51 @@ def _bands(d):
     return d < m, (d >= m) & (d < m + c)
 
 
-def _apply_trim(rgb, emit, reg, d):
-    mag, cy = _bands(d)
-    for mask, name, region in ((mag, "magenta", "trim_outer"), (cy, "cyan", "trim_inner")):
+def trim_distance(ob, p, n, face):
+    """Metres from each sample to the nearest trimmed edge and pocket slit; None if no trim."""
+    far = np.full(len(p), P["trim_range"])
+    if ob.name == "SM_Coat":
+        (x0, z0), (x1, z1) = P["pocket"]
+        pa = [(x0, coat_front_y(z0), z0), (-x0, coat_front_y(z0), z0)]
+        pb = [(x1, coat_front_y(z1), z1), (-x1, coat_front_y(z1), z1)]
+        slit = np.where(n[:, 1] < -0.3, _seg_dist(p, pa, pb), far)
+        return _seg_dist(p, *_boundary_segments(ob, lambda i, j: max(i.z, j.z) < 1.93)), slit
+    if ob.name == "SM_Collar":
+        z, w, d, yo, ch, gap = P["collar_rings"][2]  # C: the folded edge
+        pts, cx, cy = open_ring(0.0, yo, w, d, ch, gap)
+        ring_c = np.array([(cx + x, cy + y, z) for x, y in pts])
+        return _seg_dist(p, ring_c[:-1], ring_c[1:]), far
+    if ob.name == "SM_Sleeves":
+        levels = {round(c[2], 3) for c, _ in P["cuff_rings"]}
+        me = ob.data
+        zs = lambda pg: {round(me.vertices[v].co.z, 3) for v in pg.vertices}
+        cuff = _face_tag(ob, lambda pg: len(zs(pg)) == 2 and zs(pg) <= levels)[face]  # sides
+        d = np.minimum(np.abs(p[:, 2] - max(levels)), np.abs(p[:, 2] - min(levels)))
+        return np.where(cuff, d, far), far
+    return None
+
+
+def bake_trim_map(objs, size):
+    """size x size x 3 array: distances as in P["trim_map_size"], continued a little past each UV
+    island so linear filtering stays true up to the hem."""
+    out = np.ones((size * size, 3))
+    out[:, 2] = 0.0
+    for ob in objs:
+        smp = _samples(ob, size, spill=2.0)
+        if smp is None:
+            continue
+        pix, pos, nrm, face = smp
+        d = trim_distance(ob, pos, nrm, face)
+        if d is not None:
+            out[pix, :2] = np.clip(np.stack(d, 1) / P["trim_range"], 0, 1)
+    return out.reshape(size, size, 3)
+
+
+def _apply_trim(rgb, emit, d):
+    """Paint the trim, for Blender's preview only."""
+    for mask, name in zip(_bands(d), ("magenta", "cyan")):
         rgb[mask] = _pal(name)
         emit[mask] = _pal(name)
-        reg[mask] = _region(region)
 
 
 def _region(name):
@@ -1045,31 +1097,12 @@ def paint_part(ob, p, n, face):
     ax = np.abs(p[:, 0])
     if name == "SM_Coat":
         rgb = _grimy(p, n, _pal("coat"))
-        (x0, z0), (x1, z1) = P["pocket"]
-        pa = np.array([[x0, coat_front_y(z0), z0], [-x0, coat_front_y(z0), z0]])
-        pb = np.array([[x1, coat_front_y(z1), z1], [-x1, coat_front_y(z1), z1]])
-        slit = (_seg_dist(p, pa, pb) < 0.007) & (n[:, 1] < -0.3)
-        rgb[slit] = _pal("grime") * 0.55
-        a, b = _boundary_segments(ob, lambda i, j: max(i.z, j.z) < 1.93)
-        _apply_trim(rgb, emit, reg, _seg_dist(p, a, b))
     elif name == "SM_Collar":
         rgb = _grimy(p, n, _pal("coat"), 0.7)
-        z, w, d, yo, ch, gap = P["collar_rings"][2]  # C: the folded edge
-        pts, cx, cy = open_ring(0.0, yo, w, d, ch, gap)
-        ring_c = np.array([(cx + x, cy + y, z) for x, y in pts])
-        _apply_trim(rgb, emit, reg, _seg_dist(p, ring_c[:-1], ring_c[1:]))
     elif name == "SM_Sleeves":
         elbow = np.array(P["elbow"])
         near = np.clip(1 - np.linalg.norm(np.c_[ax, p[:, 1:]] - elbow, axis=1) / 0.18, 0, 1)
         rgb = _grimy(p, n, _pal("coat"), 1.0 + near)
-        levels = {round(c[2], 3) for c, _ in P["cuff_rings"]}
-        cz0, cz1 = min(levels), max(levels)
-        me = ob.data
-        zs = lambda pg: {round(me.vertices[v].co.z, 3) for v in pg.vertices}
-        cuff = _face_tag(ob, lambda pg: len(zs(pg)) == 2 and zs(pg) <= levels)[face]  # sides
-        d = np.minimum(np.abs(p[:, 2] - cz1), np.abs(p[:, 2] - cz0))
-        d[~cuff] = 1.0
-        _apply_trim(rgb, emit, reg, d)
     elif name in ("SM_Shirt", "SM_Neck"):
         rgb = _shade(_mix(_pal("shirt"), _pal("shirt") * 0.7, _fbm(p, 6.0, 4) * 0.6), n)
         if name == "SM_Shirt":
@@ -1199,6 +1232,9 @@ def write_palette_tres(path):
         f"region_names = PackedStringArray({quoted})",
         f"reference = PackedColorArray({flat})",
         f"colors = PackedColorArray({flat})",
+        "trim_widths = Vector3({:.5f}, {:.5f}, {:.5f})".format(
+            *(w / P["trim_range"] for w in (P["trim"][0], sum(P["trim"]), P["slit"]))),
+        'smooth_region = "coat"',
         "material_regions = {",
         mats,
         "}",
@@ -1227,6 +1263,20 @@ def _save_image(name, arr, path, data=False):
     if bpy.data.filepath:  # store it relative to the .blend so the repo works on any machine
         img.filepath = bpy.path.relpath(path)
     return img
+
+
+def _preview_image(img, arr):
+    """Copy of `img` with other pixels, stored in the .blend, that exports as `img`."""
+    name = f"{img.name}_Preview"
+    if name in bpy.data.images:
+        bpy.data.images.remove(bpy.data.images[name])
+    h, w = arr.shape[:2]
+    out = bpy.data.images.new(name, w, h, alpha=False)
+    out.pixels.foreach_set(np.concatenate([arr, np.ones((h, w, 1))], axis=2).astype(np.float32).ravel())
+    out.pack()
+    out["export_as"] = img.name
+    img.use_fake_user = True  # no material uses it until export
+    return out
 
 
 def face_masks(name):
@@ -1326,6 +1376,7 @@ def texture(col):
     emit = np.zeros((size * size, 3))
     filled = np.zeros(size * size, bool)
     regions = np.zeros(size * size, np.int32)
+    trimmed, trim_emit = albedo.copy(), emit.copy()  # the same with the trim painted on
     area3d = area_uv = 0.0
     for ob in objs:
         smp = _samples(ob, size)
@@ -1334,17 +1385,24 @@ def texture(col):
         pix, pos, nrm, face = smp
         rgb, em, reg = paint_part(ob, pos, nrm, face)
         albedo[pix], emit[pix], regions[pix], filled[pix] = rgb, em, reg, True
+        dist = trim_distance(ob, pos, nrm, face)
+        if dist is not None:
+            rgb[dist[1] < P["slit"]] = _pal("grime") * 0.55
+            _apply_trim(rgb, em, dist[0])
+        trimmed[pix], trim_emit[pix] = rgb, em
         area3d += sum(pg.area for pg in ob.data.polygons)
         area_uv += len(np.unique(pix))
     sq = (size, size)
-    albedo = _dilate(albedo.reshape(*sq, 3), filled.reshape(sq))
-    emit = _dilate(emit.reshape(*sq, 3), filled.reshape(sq))
+    albedo, emit, trimmed, trim_emit = (_dilate(im.reshape(*sq, 3), filled.reshape(sq))
+                                        for im in (albedo, emit, trimmed, trim_emit))
     regions = _dilate_ids(regions.reshape(sq), filled.reshape(sq))
     folder = os.path.join(os.path.dirname(bpy.data.filepath) or ".", P["tex_dir"])
     a_img = _save_image("T_SignalMystic_Albedo", albedo, os.path.join(folder, "T_SignalMystic_Albedo.png"))
     e_img = _save_image("T_SignalMystic_Emit", emit, os.path.join(folder, "T_SignalMystic_Emit.png"))
     _save_image("T_SignalMystic_Regions", np.repeat(regions[..., None] / 255.0, 3, axis=2),
                 os.path.join(folder, "T_SignalMystic_Regions.png"), data=True)
+    _save_image("T_SignalMystic_Trim", bake_trim_map(objs, P["trim_map_size"]),
+                os.path.join(folder, "T_SignalMystic_Trim.png"), data=True)
     write_palette_tres(os.path.join(folder, "signal_mystic_palette.tres"))
     scr = paint_screen("smile")
     s_img = _save_image("T_SignalMystic_Screen", scr, os.path.join(folder, "T_SignalMystic_Screen.png"))
@@ -1352,7 +1410,9 @@ def texture(col):
         eyes, mouth = face_masks(face)
         _save_image(f"T_SignalMystic_FaceMask_{face}", np.stack([eyes, mouth, eyes * 0], -1),
                     os.path.join(folder, f"T_SignalMystic_FaceMask_{face}.png"), data=True)
-    body = _textured_material("M_SignalMystic", a_img, e_img, P["emit_strength"])
+    # Blender shows the painted trim; export_glb.py swaps in the clean textures
+    body = _textured_material("M_SignalMystic", _preview_image(a_img, trimmed),
+                              _preview_image(e_img, trim_emit), P["emit_strength"])
     screen = _textured_material("MS_Screen", s_img, s_img, 3.0)
     for ob in objs:
         for i, slot in enumerate(ob.data.materials):

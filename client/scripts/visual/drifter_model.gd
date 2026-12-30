@@ -23,6 +23,7 @@ const MODELS := {
 		"scene": "signal_mystic.glb",
 		"palette": "signal_mystic_palette.tres",
 		"region_map": "T_SignalMystic_Regions.png",
+		"trim_map": "T_SignalMystic_Trim.png",
 		"face_prefix": "T_SignalMystic_FaceMask_",
 		"default_weapon": "plasma_revolver",
 		"weapon_fits": {
@@ -81,7 +82,11 @@ func _build(spec: Dictionary) -> void:
 	add_child(scene)
 	_palette = load(dir + String(spec["palette"])) as CharacterPalette
 	# Before the CRT face, which then takes over the screen surface
-	_materials = _palette.apply(scene, load(dir + String(spec["region_map"])) as Texture2D)
+	_materials = _palette.apply(
+		scene,
+		load(dir + String(spec["region_map"])) as Texture2D,
+		load(dir + String(spec["trim_map"])) as Texture2D
+	)
 	crt_face = CrtFace.install(scene, CrtFace.load_faces(dir, String(spec["face_prefix"])), _palette)
 
 	_anim = scene.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer

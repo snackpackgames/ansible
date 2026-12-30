@@ -169,6 +169,12 @@ good review render.
   files beside the GLB with `export_glb.py --copy`, and keep the region map's import
   lossless with no mipmaps and `detect_3d/compress_to=0`, or the IDs get corrupted. On
   generated meshes, face part tags can also drive these region IDs.
+- **Thin lines** (trim, seams): a line about an atlas pixel wide turns into a staircase. Bake the
+  distance to it into a trim map (`bake_trim_map` in Signal Mystic's build script) and let
+  `character_palette.gdshader` draw it: R = trimmed edge, G = dark line, same lossless import as
+  the region map. The palette's `trim_widths` sets the widths, and its `trim_outer` and
+  `trim_inner` regions the colours. `smooth_region` names one region, such as grimy cloth, to
+  filter smoothly; everything else keeps crisp texels.
 - **Animated screens** (CRT faces): describe each face as shapes in `P["faces"]` and
   write it as a mask (R = eyes and brows, G = mouth, one texel per screen pixel, same
   lossless import). `CrtFace` puts `crt_face.gdshader` on the screen surface, which

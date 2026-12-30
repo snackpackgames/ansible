@@ -5,6 +5,7 @@ extends GutTest
 
 const DIR := "res://assets/characters/signal_mystic/"
 const REGION_MAP := DIR + "T_SignalMystic_Regions.png"
+const TRIM_MAP := DIR + "T_SignalMystic_Trim.png"
 const PALETTE := DIR + "signal_mystic_palette.tres"
 const MODEL := DIR + "signal_mystic.glb"
 
@@ -78,8 +79,10 @@ func test_region_map_ids_are_exact() -> void:
 	var count := _palette().region_names.size()
 	for id in regions:
 		assert_lt(int(id), count, "region map ID %d names a palette region" % int(id))
-	for id in range(12):  # every painted region 0-11 (the screen is a material override)
-		assert_true(regions.has(id), "region %d is painted somewhere" % id)
+	var p := _palette()
+	for id in range(12):  # 0-11 (the screen is a material override)
+		var drawn: bool = id in [p.index_of("trim_outer"), p.index_of("trim_inner")]
+		assert_eq(regions.has(id), not drawn, "region %d is painted, or drawn from the trim map" % id)
 
 
 func test_reference_palette_reproduces_the_texture() -> void:
@@ -108,6 +111,37 @@ func test_variant_recolours_only_its_region() -> void:
 	var recoloured := red.recolor(coat, red.index_of("coat"))
 	assert_gt(recoloured.r, recoloured.g * 2.0, "coat texel turns red")
 	_assert_same_color(red.recolor(fixed, 0), fixed, "fixed texel unchanged")
+
+
+func test_trim_map_draws_smooth_bands() -> void:
+	var p := _palette()
+	var w := p.trim_widths
+	assert_true(w.x > 0.0 and w.x < w.y and w.y < 1.0 and w.z > 0.0, "band widths %s" % w)
+	var tex := load(TRIM_MAP) as Texture2D
+	var img := tex.get_image()
+	assert_false(img.is_compressed(), "imported lossless, or the bands wobble")
+	assert_false(img.has_mipmaps(), "no mipmaps")
+	# distances change gradually, so a filtered sample between two texels is a true distance
+	var near := 0
+	var steps := 0
+	for y in range(0, img.get_height(), 3):
+		for x in range(0, img.get_width() - 1, 3):
+			var d := img.get_pixel(x, y).r
+			if d < w.y:
+				near += 1
+				if absf(img.get_pixel(x + 1, y).r - d) > 0.2:
+					steps += 1
+	assert_gt(near, 1000, "the map has trimmed edges")
+	assert_lt(float(steps) / near, 0.1, "steps only where UV islands end")
+	var model: Node = (load(MODEL) as PackedScene).instantiate()
+	add_child_autofree(model)
+	for m in p.apply(model, load(REGION_MAP), tex):
+		var body: bool = m.resource_name != "MS_Screen"
+		assert_eq(m.get_shader_parameter("trim_map"), tex if body else null, m.resource_name)
+	var plain: Node = (load(MODEL) as PackedScene).instantiate()
+	add_child_autofree(plain)
+	for m in p.apply(plain, load(REGION_MAP)):
+		assert_null(m.get_shader_parameter("trim_map"), "no trim without a map")
 
 
 func test_apply_puts_every_surface_on_the_palette_shader() -> void:
