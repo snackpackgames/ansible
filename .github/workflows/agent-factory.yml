@@ -66,8 +66,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_factory_queue.py --automation wayfinding --repo "${{ github.repository }}"
-      - uses: snackpackgames/agent-factory@main
+      - name: Pre-flight spending cap check (skip when over the cap)
+        id: budget
         if: steps.preflight.outputs.has_work == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 scripts/check_gemini_budget.py
+      - uses: snackpackgames/agent-factory@main
+        if: steps.preflight.outputs.has_work == 'true' && steps.budget.outputs.available == 'true'
         with:
           command: exec
           automation: wayfinding
@@ -89,8 +95,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_factory_queue.py --automation implement --repo "${{ github.repository }}"
-      - uses: snackpackgames/agent-factory@main
+      - name: Pre-flight spending cap check (skip when over the cap)
+        id: budget
         if: steps.preflight.outputs.has_work == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 scripts/check_gemini_budget.py
+      - uses: snackpackgames/agent-factory@main
+        if: steps.preflight.outputs.has_work == 'true' && steps.budget.outputs.available == 'true'
         with:
           command: exec
           automation: implement
