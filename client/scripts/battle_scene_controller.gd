@@ -16,6 +16,13 @@ var _hud: NeonWesternHUD
 var _playtest: AutoPlaytestDriver
 var _terrace_arena: Node3D
 
+var _preferences: CombatPreferences
+var _lifecycle: CombatSessionLifecycle
+var _auto_controller: ClientAutoBattleController
+var _utility_cluster: TopRightUtilityCluster
+var _boss_bar: BossHPBar
+var _situations_hud: CombatSituationsHUD
+
 var _actors: Dictionary = {}
 var _combatant_rows: Dictionary = {}
 var _vfx_root: Node3D
@@ -81,6 +88,41 @@ func _ready() -> void:
 	_hud.restart_battle_pressed.connect(_start_new_battle)
 	_hud.retry_connection_pressed.connect(_on_retry_connection_pressed)
 
+	_preferences = CombatPreferences.new()
+	_preferences.load_preferences()
+	_preferences.apply_to_clock(_clock)
+
+	_lifecycle = CombatSessionLifecycle.new(_clock, _preferences)
+	_lifecycle.name = "CombatSessionLifecycle"
+	add_child(_lifecycle)
+
+	_auto_controller = ClientAutoBattleController.new()
+
+	_utility_cluster = TopRightUtilityCluster.new()
+	_utility_cluster.name = "TopRightUtilityCluster"
+	_utility_cluster.bind_controllers(_clock, _auto_controller, _lifecycle)
+	_utility_cluster.settings_requested.connect(_on_settings_requested)
+	_hud.add_child(_utility_cluster)
+	_utility_cluster.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_utility_cluster.offset_left = -220
+	_utility_cluster.offset_right = -16
+	_utility_cluster.offset_top = 16
+	_utility_cluster.offset_bottom = 60
+
+	_boss_bar = BossHPBar.new()
+	_boss_bar.name = "BossHPBar"
+	_boss_bar.visible = false
+	_hud.add_child(_boss_bar)
+	_boss_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_boss_bar.offset_top = 12
+
+	_situations_hud = CombatSituationsHUD.new()
+	_situations_hud.name = "CombatSituationsHUD"
+	_situations_hud.visible = false
+	_hud.add_child(_situations_hud)
+	_situations_hud.offset_left = 16
+	_situations_hud.offset_top = 48
+
 	if not auto_start_battle:
 		return
 
@@ -95,6 +137,13 @@ func _on_boot_gate_triggered(active: bool) -> void:
 	if active:
 		_busy = true
 		_input_unlocked = false
+		if _auto_controller != null:
+			_auto_controller.on_network_overlay_triggered(_net.get_boot_gate_reason())
+
+
+func _on_settings_requested() -> void:
+	var settings := SettingsModal.new()
+	_hud.add_child(settings)
 
 
 func _on_retry_connection_pressed() -> void:
@@ -109,6 +158,9 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _utility_cluster != null and _utility_cluster.handle_hotkey(event):
+		return
+
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var k := event as InputEventKey
@@ -269,6 +321,10 @@ func _start_new_battle() -> void:
 	_busy = true
 	_input_unlocked = false
 	_hud.hide_battle_end()
+	if _auto_controller != null:
+		_auto_controller.on_battle_entered()
+	if _lifecycle != null:
+		_lifecycle.set_active_sequence("establishing_sweep")
 
 	for child in _actors.values():
 		if is_instance_valid(child):
@@ -289,6 +345,14 @@ func _start_new_battle() -> void:
 			enemies.append(c)
 	stage_formation(players, enemies)
 
+	# Detect bosses for top-center BossHPBar
+	var boss_list: Array[Dictionary] = []
+	for e in enemies:
+		if bool(e.get("is_boss", false)) or String(e.get("ai_policy", "")) == "Boss":
+			boss_list.append(e)
+	if _boss_bar != null:
+		_boss_bar.update_bosses(boss_list)
+
 	_hud.set_palette_label(DrifterRoster.get_preset_name(_palette_preset_idx))
 	_hud.set_dispatch("★ OUTLAWS ON THE HORIZON — ANSIBLE SQUAD FORMING LINE-UP!")
 	_cam_rig.set_mode_establishing()
@@ -304,6 +368,9 @@ func _begin_current_turn() -> void:
 	var engine := _net.get_engine()
 	if String(engine.state.get("outcome", "ongoing")) != "ongoing":
 		return
+
+	if _lifecycle != null:
+		_lifecycle.set_active_sequence("command_framing")
 
 	var active_id := engine.get_active_combatant_id()
 	var active := engine.get_combatant(active_id)
@@ -324,7 +391,9 @@ func _begin_current_turn() -> void:
 		_hud.set_dispatch("★ %s'S TURN — CHOOSE FRONTIER ACTION" % String(active["name"]).to_upper())
 		_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, true)
 
-		if _playtest.enabled:
+		if _auto_controller != null and _auto_controller.is_enabled:
+			_run_client_auto_step()
+		elif _playtest.enabled:
 			_run_auto_playtest_step()
 	else:
 		_input_unlocked = false
@@ -332,6 +401,34 @@ func _begin_current_turn() -> void:
 		_hud.set_dispatch("☠ %s PREPARES TO STRIKE..." % String(active["name"]).to_upper())
 		await get_tree().create_timer(0.65).timeout
 		_execute_turn_action({})
+
+
+func _run_client_auto_step() -> void:
+	if _busy or not _input_unlocked:
+		return
+	var engine := _net.get_engine()
+	var active_id := engine.get_active_combatant_id()
+	var active := engine.get_combatant(active_id)
+	if active.is_empty() or String(active.get("faction", "")) != "player":
+		return
+
+	var act: Dictionary = _auto_controller.decide_action(engine.state, active_id)
+	if act.is_empty():
+		return
+
+	var delay := _auto_controller.get_inter_turn_delay(_clock.speed_mode)
+	var sk_id := String(act.get("skill_id", ""))
+	var tgt_id := String(act.get("target_id", ""))
+	if sk_id != "" and sk_id != "basic_attack" and sk_id != "guard":
+		_on_skill_selected(sk_id)
+	elif sk_id == "basic_attack" or sk_id == "guard":
+		_selected_skill_id = sk_id
+	if tgt_id != "":
+		_on_target_selected(tgt_id)
+
+	await get_tree().create_timer(delay).timeout
+	if _input_unlocked and not _busy and _auto_controller.is_enabled:
+		_on_confirm_action()
 
 
 func _run_auto_playtest_step() -> void:
@@ -578,8 +675,13 @@ func _play_event_sequence(acting_id: String, events: Array) -> void:
 				if _actors.has(cid):
 					(_actors[cid] as DrifterActor3D).set_defeated()
 					_hud.set_dispatch("☠ %s IS DOWN!" % String(ev["name"]).to_upper())
+					var c_obj := engine.get_combatant(cid)
+					if _auto_controller != null:
+						_auto_controller.on_drifter_downed(c_obj)
 					await get_tree().create_timer(0.50).timeout
 			"battle_ended":
+				if _lifecycle != null:
+					_lifecycle.set_active_sequence("victory_orbit")
 				_hud.refresh_state(engine, "", "", false)
 				_hud.show_battle_end(String(ev["outcome"]), int(ev["scrap_reward"]), int(ev["holo_data_reward"]))
 				_hud.set_dispatch("★ SKIRMISH COMPLETE — RETURNING TELEMETRY TO ANSIBLE")
