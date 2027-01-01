@@ -203,6 +203,20 @@ func test_nameplate_tap_targets_and_hold_inspects() -> void:
 	assert_eq(_hud._selected_target_id, "enemy_hound")
 
 
+## Each hold timer belongs to its own press; the first tap's must not turn a second tap into a hold.
+func test_second_quick_tap_still_counts() -> void:
+	_hud.refresh_state(_engine, "quickdraw", "enemy_deadeye", true)
+	_hud._on_enemy_plate_gui_input(_mouse(true), "enemy_hound")
+	_hud._on_enemy_plate_gui_input(_mouse(false), "enemy_hound")
+	await wait_seconds(StarlightInkCombatHUD.LONG_PRESS_SEC - 0.1)
+	_hud._on_enemy_plate_gui_input(_mouse(true), "enemy_hound")
+	await wait_seconds(0.2)
+	assert_false(_hud._inspect_popup.visible, "The first tap's timer doesn't inspect")
+	assert_eq(_hud._held_plate_id, "enemy_hound", "The second press is still a tap")
+	await wait_seconds(StarlightInkCombatHUD.LONG_PRESS_SEC)
+	assert_true(_hud._inspect_popup.visible, "Holding the second press inspects")
+
+
 func test_turn_queue_lists_everyone_and_debuffs_look_like_debuffs() -> void:
 	_engine.get_combatant("drifter_vega")["statuses"] = [{"kind": "marked", "turns_remaining": 2, "potency": 35}]
 	_hud.refresh_state(_engine, "quickdraw", "enemy_deadeye", true)
@@ -322,6 +336,31 @@ func test_live_battle_with_keyboard_gamepad_and_right_click() -> void:
 	assert_eq(arena._net.get_engine().get_active_combatant_id(), "drifter_syl", "The next Drifter's turn begins")
 
 
+## A server that takes a moment to answer, then refuses the move.
+class SlowNet:
+	extends NakamaClientAdapter
+
+	func submit_action(_action: Dictionary = {}) -> Dictionary:
+		await (Engine.get_main_loop() as SceneTree).create_timer(0.3).timeout
+		return {"ok": false, "error": "refused"}
+
+
+func test_hud_is_locked_while_the_server_answers() -> void:
+	var arena := (load("res://scenes/BattleArena.tscn") as PackedScene).instantiate() as BattleSceneController
+	add_child_autofree(arena)
+	await wait_until(func() -> bool: return arena._input_unlocked, 8.0)
+	var net: SlowNet = autofree(SlowNet.new())
+	net._engine = arena._net.get_engine()
+	arena._net = net
+	var hud := arena._hud
+	hud.request_aim()
+	hud.request_commit()
+	assert_false(hud.request_aim(), "A tap while waiting can't aim, or the next turn would start half-aimed")
+	assert_eq(hud.get_step(), StarlightInkCombatHUD.Step.MOVE_SELECT)
+	await wait_until(func() -> bool: return arena._input_unlocked, 2.0)
+	assert_true(hud.request_aim(), "A refused move can be tried again")
+
+
 func test_nameplates_never_cover_each_other() -> void:
 	var room := Rect2(0, 62, 1000, 500)
 	var placed: Array[Rect2] = []
@@ -335,7 +374,7 @@ func test_nameplates_never_cover_each_other() -> void:
 
 
 func test_every_sound_the_ui_asks_for_exists() -> void:
-	var asks := RegEx.create_from_string("(?:play_sfx\\(|press_cue := |press_cue = )\"([a-z_]+)\"\\)?[ \\t]*\\n")
+	var asks := RegEx.create_from_string("(?:play_sfx\\(|press_cue := |press_cue = )\"([a-z_]+)\"\\)?[ \\t]*\\r?\\n")
 	for path in ["res://scripts/ui/starlight_ink_components.gd", "res://scripts/ui/starlight_ink_combat_hud.gd"]:
 		for m in asks.search_all(FileAccess.get_file_as_string(path)):
 			assert_true(FileAccess.get_file_as_string("res://scripts/audio/audio_cue_db.gd").contains("\"%s\":" % m.get_string(1)), m.get_string(1))
