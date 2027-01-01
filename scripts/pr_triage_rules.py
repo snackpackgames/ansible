@@ -291,6 +291,21 @@ def _lines_changed(files):
     )
 
 
+def _superseded_runs(runs):
+    """Cancelled runs that the same workflow replaced with a successful one on this commit.
+
+    Opening or editing a PR can start a workflow twice, and its concurrency group cancels one of
+    them. Compares created_at, not id: of two runs created in the same second, the cancelled one
+    can have the higher id."""
+    succeeded = [r for r in runs if r.get("conclusion") == "success"]
+    return [
+        r for r in runs
+        if r.get("conclusion") == "cancelled" and any(
+            s["workflow_id"] == r["workflow_id"] and s["created_at"] >= r["created_at"]
+            for s in succeeded)
+    ]
+
+
 def classify(facts):
     """Returns (verdict, reason). Pure: depends only on facts."""
     files = facts["files"]
@@ -300,8 +315,16 @@ def classify(facts):
     if facts["draft"]:
         return "SKIP", "draft"
 
-    relevant_runs = [r for r in facts["runs"] if r.get("name") not in SELF_WORKFLOW_NAMES]
-    relevant_checks = [c for c in facts["checks"] if c.get("name") not in SELF_CHECK_NAMES]
+    superseded = _superseded_runs(facts["runs"])
+    superseded_suites = {r["check_suite_id"] for r in superseded}
+    relevant_runs = [
+        r for r in facts["runs"] if r.get("name") not in SELF_WORKFLOW_NAMES and r not in superseded
+    ]
+    relevant_checks = [
+        c for c in facts["checks"]
+        if c.get("name") not in SELF_CHECK_NAMES
+        and (c.get("check_suite") or {}).get("id") not in superseded_suites
+    ]
 
     running = [r["name"] for r in relevant_runs if r.get("status") != "completed"]
     running += [c["name"] for c in relevant_checks if c.get("status", "completed") != "completed"]

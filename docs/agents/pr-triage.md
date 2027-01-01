@@ -22,7 +22,7 @@ Implemented in [`scripts/pr_triage_rules.py`](../../scripts/pr_triage_rules.py) 
 | `H3` | Existing Godot autoload script referenced by `client/project.godot`. |
 | `H4` | Binary/media assets (`.png`, `.jpg`, `.webp`, `.svg`, `.wav`, `.ogg`, `.mp3`, `.ttf`, `.otf`, `.glb`, `.gltf`, `.fbx`, `.wasm`) or scene files under `client/scenes/*.tscn`. |
 | `H5` | More than `25` files or more than `800` changed lines (excluding `.uid`, `.import`, `Cargo.lock`, `go.sum`). |
-| `H6` | Any workflow/check failed, or any required branch-protection check (`Rust & WASM`, `Go Bridge`, `Godot Headless Tests`) is not `success` on `head_sha`. |
+| `H6` | Any workflow/check failed, or any required branch-protection check (`Rust & WASM`, `Go Bridge`, `Godot Headless Tests`) is not `success` on `head_sha`. A cancelled run is ignored if the same workflow succeeded on `head_sha` in a run created at the same time or later, as when editing a PR restarts `Agent PR Check`. |
 | `E0` | GitHub API error or `mergeable` still `null` after retry (fail closed). |
 | `H7` | `mergeable` is `false` or `mergeable_state` is `dirty` or `blocked`. |
 | `H8` | Any reviewer's latest review is `CHANGES_REQUESTED`. |

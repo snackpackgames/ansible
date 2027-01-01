@@ -35,7 +35,8 @@ def base_facts(**overrides):
         ],
         "reviews": [],
         "runs": [
-            {"name": "CI", "status": "completed", "conclusion": "success"},
+            {"name": "CI", "workflow_id": 1, "check_suite_id": 100, "status": "completed",
+             "conclusion": "success", "created_at": "2026-12-24T17:42:18Z"},
         ],
         "checks": [
             {"name": "Rust & WASM", "status": "completed", "conclusion": "success"},
@@ -168,6 +169,32 @@ class PrTriageRulesTest(unittest.TestCase):
             ]
         )
         self.assertEqual(rules.classify(facts_big)[0], "H5")
+
+    def test_h6_ignores_only_cancelled_runs_that_were_replaced(self):
+        def verdict(*runs):
+            facts = base_facts()
+            for suite, (conclusion, created_at, workflow_id) in enumerate(runs, start=1):
+                facts["runs"].append({
+                    "name": "Agent PR Check", "workflow_id": workflow_id, "check_suite_id": suite,
+                    "status": "completed", "conclusion": conclusion, "created_at": created_at,
+                })
+                facts["checks"].append({
+                    "name": "Agent PR Check", "check_suite": {"id": suite},
+                    "status": "completed", "conclusion": conclusion,
+                })
+            return rules.classify(facts)[0]
+
+        early, late = "2026-12-24T17:46:35Z", "2026-12-24T17:46:40Z"
+        self.assertEqual(verdict(("cancelled", early, 7), ("success", late, 7)), "PASS")
+        # Both created in the same second, listed in either order.
+        self.assertEqual(verdict(("success", late, 7), ("cancelled", late, 7)), "PASS")
+        self.assertEqual(verdict(("cancelled", late, 7), ("success", late, 7)), "PASS")
+
+        self.assertEqual(verdict(("cancelled", late, 7)), "H6")
+        self.assertEqual(verdict(("success", early, 7), ("cancelled", late, 7)), "H6")
+        self.assertEqual(verdict(("cancelled", early, 7), ("success", late, 8)), "H6")
+        self.assertEqual(verdict(("cancelled", early, 7), ("failure", late, 7)), "H6")
+        self.assertEqual(verdict(("failure", early, 7), ("success", late, 7)), "H6")
 
     def test_h6_missing_or_failed_required_checks(self):
         missing = base_facts(
