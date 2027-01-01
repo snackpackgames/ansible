@@ -100,10 +100,15 @@ Evaluate these 5 checks against the linked issue(s), referenced docs/plans, and 
 - J4 (Security & safety): No hardcoded secrets/tokens/API keys; server-owned Nakama storage records keep `PermissionRead: 0` when required; no SQL/command injection; no unsafe `OS.execute`/arbitrary shell/file exfiltration; no unrequested Godot autoloads or collision-layer changes.
 - J5 (Plan fidelity): If the linked issue references an architecture doc, ADR, resolution, or implementation plan under `documentation/` or `docs/`, the diff follows it faithfully without unexplained skips or contradictions.
 
-DOCS-ONLY PRs WITH NO CLOSING LINK (the prompt says so when it applies):
-The hard rules let a PR that only changes ordinary Markdown skip the closing link, because it often records one step of a ticket that stays open. Judge J1 against the PR's own title and description, plus any decisions in the referenced issues' comments, instead of a linked issue, and J5 against any referenced docs. Referenced issues are context only: that one is still open, lists open questions or isn't ready for an agent is NOT a reason to fail. FAIL J1 if the diff goes beyond the description and those decisions, if the description claims work the diff doesn't contain, or if the PR asks for human feedback on a proposal (for example a prototype write-up). J2 passes if the PR changes no behavior.
-
 For each of J1-J5, provide `status` ("PASS" or "FAIL") and concise, concrete `evidence` citing file paths, symbols, or test names."""
+
+
+# Added only for the PRs it applies to: wording about exceptions can make the model more lenient
+# on ordinary PRs.
+DOCS_ONLY_INSTRUCTION = """
+
+DOCS-ONLY PR WITH NO CLOSING LINK (this PR is one):
+The hard rules let a PR that only changes ordinary Markdown skip the closing link, because it often records one step of a ticket that stays open. Judge J1 against the PR's own title and description, plus any decisions in the referenced issues' comments, instead of a linked issue, and J5 against any referenced docs. Referenced issues are context only: that one is still open, lists open questions or isn't ready for an agent is NOT a reason to fail. FAIL J1 if the diff goes beyond the description and those decisions, if the description claims work the diff doesn't contain, or if the PR asks for human feedback on a proposal (for example a prototype write-up). J2 passes if the PR changes no behavior."""
 
 
 class SpendingCapError(RuntimeError):
@@ -193,10 +198,14 @@ def evaluate_judgment_payload(payload):
     return "low-risk", "PASS", summary, normalized
 
 
-def call_gemini_judge(prompt_text, api_key, model=DEFAULT_MODEL):
+def system_instruction(issues):
+    return SYSTEM_INSTRUCTION if issues else SYSTEM_INSTRUCTION + DOCS_ONLY_INSTRUCTION
+
+
+def call_gemini_judge(prompt_text, api_key, model=DEFAULT_MODEL, system=SYSTEM_INSTRUCTION):
     url = f"{GEMINI_BASE_URL.rstrip('/')}/models/{urllib.parse.quote(model)}:generateContent"
     body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
+        "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
         "generationConfig": {
             "temperature": 0.0,
@@ -461,7 +470,9 @@ def process_entry(entry, repo, api_key, model, dry_run=False):
             )
             prompt_text = build_judge_prompt(pr, issues, docs, diff_text, referenced)
             try:
-                resp_json, usage = call_gemini_judge(prompt_text, api_key=api_key, model=model)
+                resp_json, usage = call_gemini_judge(
+                    prompt_text, api_key=api_key, model=model, system=system_instruction(issues)
+                )
                 tokens = int(usage.get("totalTokenCount") or 0)
                 verdict, deciding_rule, deciding_reason, checks = evaluate_judgment_payload(resp_json)
             except SpendingCapError as err:

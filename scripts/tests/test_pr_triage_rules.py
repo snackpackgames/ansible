@@ -333,6 +333,8 @@ class PrTriageJudgeTest(unittest.TestCase):
         self.assertIn("Docs-only PR with no closing link", without_link)
         self.assertIn("## Referenced Issue #27 (context only): Squads", without_link)
         self.assertIn("Resolved: 3 max", without_link)
+        self.assertIn(judge.DOCS_ONLY_INSTRUCTION, judge.system_instruction([]))
+        self.assertEqual(judge.system_instruction([issue]), judge.SYSTEM_INSTRUCTION)
         with_link = judge.build_judge_prompt(pr, [issue], [], "diff")
         self.assertNotIn("Docs-only PR with no closing link", with_link)
         self.assertIn("## Linked Issue #27: Squads", with_link)
