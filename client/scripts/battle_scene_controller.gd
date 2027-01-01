@@ -501,6 +501,7 @@ func _on_confirm_action() -> void:
 	if _cam_rig != null:
 		_cam_rig.reset_targeting_nudge()
 	var engine := _net.get_engine()
+	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, false)  # locked while the server answers
 	var active_id := engine.get_active_combatant_id()
 	_execute_turn_action({
 		"actor_id": active_id,
@@ -519,6 +520,7 @@ func _execute_turn_action(action: Dictionary) -> void:
 		_hud.set_dispatch("INVALID ACTION: " + String(result.get("error", "")))
 		_busy = false
 		_input_unlocked = true
+		_refresh_targeting()
 		return
 
 	_hud.refresh_state(engine, _selected_skill_id, _selected_target_id, false)

@@ -106,6 +106,7 @@ var _enemy_plates: Dictionary = {}
 var _held_plate_id: String = ""
 var _rows: Dictionary = {}  ## combatant id -> "front" or "back"
 var _preview: Dictionary = CombatTargeting.compute_preview({}, "", [])
+var _press_count: int = 0  ## tells a hold timer whether its own press is still the current one
 
 
 func _ready() -> void:
@@ -1133,8 +1134,10 @@ func _on_enemy_plate_gui_input(event: InputEvent, cid: String) -> void:
 		return
 	if event.pressed:
 		_held_plate_id = cid
+		_press_count += 1
+		var press := _press_count
 		get_tree().create_timer(LONG_PRESS_SEC).timeout.connect(func() -> void:
-			if _held_plate_id == cid:
+			if _held_plate_id == cid and _press_count == press:
 				_held_plate_id = ""
 				show_inspect(cid)
 		)
