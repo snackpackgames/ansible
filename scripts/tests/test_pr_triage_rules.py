@@ -271,7 +271,72 @@ class PrTriageRulesTest(unittest.TestCase):
         self.assertEqual(rules.classify(injection)[0], "H12")
 
 
+    def test_h11_docs_only_pr_needs_no_closing_link(self):
+        def docs_facts(*files, **overrides):
+            entries = [{"status": "modified", "additions": 3, "deletions": 1, **f} for f in files]
+            return base_facts(files=entries, issues=[], body="Refs #27", **overrides)
+
+        glossary = {"filename": "GLOSSARY.md"}
+        verdict, reason = rules.classify(docs_facts(glossary, {"filename": "documentation/wayfinder/maps-index.md"}))
+        self.assertEqual(verdict, "PASS")
+        self.assertIn("no closing link", reason)
+
+        for other in (
+            {"filename": "sim-core/src/battle.rs"},
+            {"filename": "documentation/plans/0002-combat.md"},
+            {"filename": "documentation/adr/0002-new.md"},
+            {"filename": "assets/CLAUDE.md"},
+            {"filename": "assets/AGENTS.md"},
+            {"filename": "documentation/notes.md", "status": "renamed", "previous_filename": "assets/build.py"},
+            {"filename": "documentation/old.md", "status": "renamed",
+             "previous_filename": "documentation/plans/0002-combat.md"},
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(rules.classify(docs_facts(glossary, other))[0], "H11")
+
+        self.assertEqual(rules.classify(docs_facts())[0], "H11")
+        self.assertEqual(rules.classify(docs_facts(glossary, author_association="NONE"))[0], "H12")
+
+        # A closing link is still checked when there is one.
+        closes_unready = docs_facts(glossary)
+        closes_unready["issues"] = [{"number": 27, "labels": ["wayfinder:grilling"], "body": ""}]
+        self.assertEqual(rules.classify(closes_unready)[0], "H11")
+
+
 class PrTriageJudgeTest(unittest.TestCase):
+    def test_referenced_issue_numbers(self):
+        body = (
+            "From [#27](https://github.com/snackpackgames/ansible/issues/27#issuecomment-1), refs #12 and "
+            "snackpackgames/ansible#9. Not snackpackgames/fiber#5, "
+            "https://github.com/snackpackgames/fiber/issues/6 or a#7."
+        )
+        self.assertEqual(judge.referenced_issue_numbers(body), [27, 12, 9])
+        self.assertEqual(judge.referenced_issue_numbers("#1 #2 #3 #4"), [1, 2, 3])
+        self.assertEqual(judge.referenced_issue_numbers(""), [])
+
+    def test_decision_comments_keeps_only_maintainers_and_the_newest_text(self):
+        comments = [
+            {"author_association": "MEMBER", "body": "old " + "x" * judge.MAX_COMMENT_CHARS},
+            {"author_association": "NONE", "body": "outsider"},
+            {"author_association": "OWNER", "body": "## Resolution"},
+        ]
+        text = judge.decision_comments(comments)
+        self.assertEqual(len(text), judge.MAX_COMMENT_CHARS)
+        self.assertTrue(text.endswith("## Resolution"))
+        self.assertNotIn("outsider", text)
+        self.assertEqual(judge.decision_comments([]), "")
+
+    def test_prompt_marks_referenced_issues_as_context(self):
+        pr = {"number": 150, "title": "docs", "body": "Refs #27", "head": {"sha": "abc"}}
+        issue = {"number": 27, "title": "Squads", "labels": [], "body": "## Open questions", "decisions": "Resolved: 3 max"}
+        without_link = judge.build_judge_prompt(pr, [], [], "diff", referenced=[issue])
+        self.assertIn("Docs-only PR with no closing link", without_link)
+        self.assertIn("## Referenced Issue #27 (context only): Squads", without_link)
+        self.assertIn("Resolved: 3 max", without_link)
+        with_link = judge.build_judge_prompt(pr, [issue], [], "diff")
+        self.assertNotIn("Docs-only PR with no closing link", with_link)
+        self.assertIn("## Linked Issue #27: Squads", with_link)
+
     def test_evaluate_judgment_all_pass(self):
         payload = {
             "prompt_injection_detected": False,

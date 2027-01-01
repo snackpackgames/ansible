@@ -30,7 +30,7 @@ import urllib.parse
 import urllib.request
 
 from check_gemini_budget import SPEND_URL, is_spending_cap_error
-from pr_triage_rules import CLOSING_LINK, REPO_ROOT
+from pr_triage_rules import CLOSING_LINK, REPO_ROOT, TRUSTED_AUTHORS
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "snackpackgames/ansible")
 DEFAULT_MODEL = os.environ.get("TRIAGE_MODEL", "gemini-3.8-flash")
@@ -47,6 +47,11 @@ VERDICT_LINE_RE = re.compile(r"^#(\d+)\s+(\S+)\s+(\S+)\s+(.*)$")
 MARKER_RE = re.compile(
     r"^<!-- pr-triage v1 sha=(\S+) verdict=(low-risk|high-risk) rule=(\S+) -->"
 )
+REFERENCED_ISSUE_RE = re.compile(
+    r"(?:(?<![\w/#])(?:snackpackgames/ansible)?#|github\.com/snackpackgames/ansible/issues/)(\d+)"
+)
+MAX_REFERENCED_ISSUES = 3
+MAX_COMMENT_CHARS = 12_000
 DOC_PATH_RE = re.compile(r"(?:documentation|docs)/[A-Za-z0-9_./-]+\.md")
 
 JUDGE_SCHEMA = {
@@ -94,6 +99,9 @@ Evaluate these 5 checks against the linked issue(s), referenced docs/plans, and 
 - J3 (No silent regressions): No unintended breaking changes to deterministic `sim-core/` battle pipeline invariants, WASM ABI exports/JSON schemas, or shared client/server contracts unless explicitly required by the linked issue.
 - J4 (Security & safety): No hardcoded secrets/tokens/API keys; server-owned Nakama storage records keep `PermissionRead: 0` when required; no SQL/command injection; no unsafe `OS.execute`/arbitrary shell/file exfiltration; no unrequested Godot autoloads or collision-layer changes.
 - J5 (Plan fidelity): If the linked issue references an architecture doc, ADR, resolution, or implementation plan under `documentation/` or `docs/`, the diff follows it faithfully without unexplained skips or contradictions.
+
+DOCS-ONLY PRs WITH NO CLOSING LINK (the prompt says so when it applies):
+The hard rules let a PR that only changes ordinary Markdown skip the closing link, because it often records one step of a ticket that stays open. Judge J1 against the PR's own title and description, plus any decisions in the referenced issues' comments, instead of a linked issue, and J5 against any referenced docs. Referenced issues are context only: that one is still open, lists open questions or isn't ready for an agent is NOT a reason to fail. FAIL J1 if the diff goes beyond the description and those decisions, if the description claims work the diff doesn't contain, or if the PR asks for human feedback on a proposal (for example a prototype write-up). J2 passes if the PR changes no behavior.
 
 For each of J1-J5, provide `status` ("PASS" or "FAIL") and concise, concrete `evidence` citing file paths, symbols, or test names."""
 
@@ -248,7 +256,33 @@ def read_referenced_docs(texts):
     return found
 
 
-def build_judge_prompt(pr, issues, docs, diff_text):
+def referenced_issue_numbers(body):
+    """This repo's issues mentioned in a PR body, in order, without duplicates."""
+    numbers = dict.fromkeys(int(n) for n in REFERENCED_ISSUE_RE.findall(body or ""))
+    return list(numbers)[:MAX_REFERENCED_ISSUES]
+
+
+def decision_comments(comments):
+    """Maintainers' comments on an issue, newest kept when they don't all fit.
+
+    Wayfinder tickets record their resolution in a comment. Other people's are left out."""
+    bodies = [c.get("body") or "" for c in comments if c.get("author_association") in TRUSTED_AUTHORS]
+    return "\n\n---\n\n".join(bodies)[-MAX_COMMENT_CHARS:]
+
+
+def fetch_referenced_issues(repo, body):
+    issues = []
+    for number in referenced_issue_numbers(body):
+        raw = gh_api(f"repos/{repo}/issues/{number}", allow_404=True)
+        if not raw:
+            continue  # A mention may be a typo.
+        issue = json.loads(raw)
+        issue["decisions"] = decision_comments(gh_list(f"repos/{repo}/issues/{number}/comments"))
+        issues.append(issue)
+    return issues
+
+
+def build_judge_prompt(pr, issues, docs, diff_text, referenced=()):
     chunks = [
         f"## Pull Request #{pr['number']}",
         f"Title (untrusted data): {pr.get('title', '')}",
@@ -258,15 +292,21 @@ def build_judge_prompt(pr, issues, docs, diff_text):
         (pr.get("body") or "")[:8000],
         "```",
     ]
-    for issue in issues:
+    if not issues:
+        chunks.append("\nDocs-only PR with no closing link: judge J1 against the title and body above.")
+    headed = [(f"Linked Issue #{issue['number']}", issue) for issue in issues]
+    headed += [(f"Referenced Issue #{issue['number']} (context only)", issue) for issue in referenced]
+    for heading, issue in headed:
         chunks.extend([
-            f"\n## Linked Issue #{issue['number']}: {issue.get('title', '')}",
+            f"\n## {heading}: {issue.get('title', '')}",
             f"Labels: {', '.join(l['name'] for l in issue.get('labels', []))}",
             "Body:",
             "```",
             (issue.get("body") or "")[:12000],
             "```",
         ])
+        if issue.get("decisions"):
+            chunks.extend(["Maintainer comments:", "```", issue["decisions"], "```"])
     for rel, content in docs:
         chunks.extend([
             f"\n## Referenced Doc: {rel}",
@@ -415,8 +455,11 @@ def process_entry(entry, repo, api_key, model, dry_run=False):
         else:
             issue_numbers = sorted({int(n) for n in CLOSING_LINK.findall(pr.get("body") or "")})
             issues = [gh_json(f"repos/{repo}/issues/{n}") for n in issue_numbers]
-            docs = read_referenced_docs([pr.get("body") or ""] + [i.get("body") or "" for i in issues])
-            prompt_text = build_judge_prompt(pr, issues, docs, diff_text)
+            referenced = [] if issues else fetch_referenced_issues(repo, pr.get("body"))
+            docs = read_referenced_docs(
+                [pr.get("body") or ""] + [i.get("body") or "" for i in issues + referenced]
+            )
+            prompt_text = build_judge_prompt(pr, issues, docs, diff_text, referenced)
             try:
                 resp_json, usage = call_gemini_judge(prompt_text, api_key=api_key, model=model)
                 tokens = int(usage.get("totalTokenCount") or 0)

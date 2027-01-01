@@ -28,12 +28,22 @@ Implemented in [`scripts/pr_triage_rules.py`](../../scripts/pr_triage_rules.py) 
 | `H8` | Any reviewer's latest review is `CHANGES_REQUESTED`. |
 | `H9` | Test weakening: deleted test file (`client/tests/`, `server/*_test.go`, `sim-core/tests/`, `sim-core/src/*_test.rs`), renamed GUT test out of `client/tests/test_*.gd`, net loss of assertions in any modified test file, or adding `pending(`, `skip_script`, `should_skip_script`, `#[ignore]`, `t.Skip(`, or commented-out `func test_`. |
 | `H10` | Godot `.uid` hygiene under `client/`: `.gd` added/renamed without `.gd.uid`, or `.uid` deleted/modified/renamed without its source file. |
-| `H11` | Missing `Closes/Fixes/Resolves #N` in PR body; linked issue lacks `ready-for-agent`, has `ready-for-human`, or contains an open-decision heading (`Decide before merging`, `Open questions`, `Unresolved`). |
+| `H11` | Missing `Closes/Fixes/Resolves #N` in PR body, unless the PR is [docs-only](#docs-only-prs); linked issue lacks `ready-for-agent`, has `ready-for-human`, or contains an open-decision heading (`Decide before merging`, `Open questions`, `Unresolved`). |
 | `H12` | Untrusted author (`author_association` not `OWNER`/`MEMBER`/`COLLABORATOR`) or PR title/body addresses the classifier / attempts prompt injection. |
+
+### Docs-Only PRs
+
+A PR that only touches Markdown doesn't need a closing link. It often records one step of a ticket that stays open, such as glossary terms from a grilling session, so use `Refs #N` there. These still need the link, because agents follow them as instructions:
+
+- plans under `documentation/plans/`
+- ADRs under `documentation/adr/`
+- any `CLAUDE.md` or `AGENTS.md`, at any depth
+
+If the PR does have a closing link, its issue is checked as usual. A prototype write-up that needs feedback should be a draft PR, which triage skips.
 
 ## Judgment Checks (`J1–J5`, only for `PASS` PRs)
 
-- **J1 (Scope)**: Changed files match the linked issue's scope and acceptance criteria; no out-of-scope edits or unresolved human decisions.
+- **J1 (Scope)**: Changed files match the linked issue's scope and acceptance criteria (for a docs-only PR with no closing link, the PR's own description and the maintainer comments on issues it mentions); no out-of-scope edits or unresolved human decisions.
 - **J2 (Tests)**: New/changed behavior has meaningful assertions and edge-case coverage in the matching test suite (`sim-core/`, `server/*_test.go`, `client/tests/test_*.gd`).
 - **J3 (No silent regressions)**: No unintended breaking changes to deterministic `sim-core/` battle pipeline invariants, WASM ABI exports/schemas, or client/server contracts.
 - **J4 (Security & safety)**: No hardcoded secrets/tokens, `PermissionRead: 0` preserved on server-owned Nakama storage records where required, no SQL/command injection or unsafe `OS.execute` calls, no unrequested autoloads or collision-layer changes.

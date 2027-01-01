@@ -100,7 +100,7 @@ Identical procedures; they differ only in the label applied at the end.
    - **4. Explicitly Out of Scope**.
 
    A gameplay plan adds a [Feel section](#gameplay-plans) after Testing Seams. Use `GLOSSARY.md` terms throughout.
-3. **Merge the plan to `master` before filing any issue.** Commit on a `docs/<map-number>-<slug>` branch in a sibling worktree. In the same PR, update the map's heading in [`maps-index.md`](../../documentation/wayfinder/maps-index.md) to **Handed Off** with a link to the plan. Open the PR with `Refs #<map>`, never `Closes`, then stop and ask the maintainer to merge. Triage will label it `merge:high-risk`, which is expected: it has no `ready-for-agent` issue to close. Resume at step 4 once the merge is confirmed.
+3. **Merge the plan to `master` before filing any issue.** Commit on a `docs/<map-number>-<slug>` branch in a sibling worktree. In the same PR, update the map's heading in [`maps-index.md`](../../documentation/wayfinder/maps-index.md) to **Handed Off** with a link to the plan. Open the PR with `Refs #<map>`, never `Closes`, then stop and ask the maintainer to merge. Triage will label it `merge:high-risk`, which is expected: a plan needs a closing link to a `ready-for-agent` issue, and this one has none. Resume at step 4 once the merge is confirmed.
 
    The order matters. The `implement` run branches from `master`, so an issue that points at an unmerged plan sends it to a file that doesn't exist.
 4. **File the issues** in roadmap order, because the `implement` run picks the oldest eligible one. Use this template. The automation looks for the `What to build` heading by name:
