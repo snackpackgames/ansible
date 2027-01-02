@@ -352,6 +352,7 @@ class ProtoActor extends Node3D:
 			d = {
 				"scene": load(MYSTIC + "signal_mystic.glb"),
 				"regions": load(MYSTIC + "T_SignalMystic_Regions.png"),
+				"trim": load(MYSTIC + "T_SignalMystic_Trim.png"),
 				"faces": CrtFace.load_faces(MYSTIC, "T_SignalMystic_FaceMask_"),
 				"palettes": [
 					base,
@@ -390,7 +391,7 @@ class ProtoActor extends Node3D:
 		model.scale = Vector3.ONE * 0.9  # ~1.9 m tall, like the stand-ins
 		add_child(model)
 		var pal: CharacterPalette = d["palettes"][posmod(look, d["palettes"].size())]
-		pal.apply(model, d["regions"])
+		pal.apply(model, d["regions"], d.get("trim"))
 		if not (d["faces"] as Dictionary).is_empty():
 			_crt = CrtFace.install(model, d["faces"], pal)
 			if _crt:
