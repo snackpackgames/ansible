@@ -16,6 +16,7 @@ signal restart_battle_pressed()
 signal retry_connection_pressed()
 signal settings_opened()
 signal step_changed(step: int)
+signal camera_command(command: String)  ## cam_left, cam_right, cam_high or cam_reset
 
 enum Step {
 	MOVE_SELECT = 1,
@@ -26,6 +27,7 @@ const SIC := preload("res://scripts/ui/starlight_ink_components.gd")
 const SETTINGS_SCENE := "res://scenes/SettingsModal.tscn"
 const SKILL_SLOTS := 4
 const LONG_PRESS_SEC := 0.35
+const TAP_HALO_PX := 88.0
 const DIMMED := 0.35
 const UNAFFORDABLE := 0.55
 
@@ -75,6 +77,12 @@ var _commit_btn: Button
 var _back_btn: Button
 var _prev_target_btn: Button
 var _next_target_btn: Button
+var _row_btn: Button
+var _aim_pad: Control
+var _aim_pad_row: HBoxContainer
+var _aim_readout: Label
+var _cam_btns: Dictionary = {}  ## camera command -> button
+var _row_pills: Dictionary = {}  ## row -> button
 var _skill_buttons: Array[Button] = []
 var _command_rows_vbox: VBoxContainer
 
@@ -96,6 +104,8 @@ var _last_ap: Dictionary = {}  ## combatant id -> AP last shown
 var _engine: BattleEngine = null
 var _enemy_plates: Dictionary = {}
 var _held_plate_id: String = ""
+var _rows: Dictionary = {}  ## combatant id -> "front" or "back"
+var _preview: Dictionary = CombatTargeting.compute_preview({}, "", [])
 var _press_count: int = 0  ## tells a hold timer whether its own press is still the current one
 
 
@@ -249,6 +259,7 @@ func _build_ui() -> void:
 	add_child(_safe_area)
 	_root = _layer("CombatHUDRoot", _safe_area)
 	_enemy_plates_layer = _layer("EnemyPlatesLayer", _root)
+	_build_row_pills()
 	_build_top_bar()
 	_build_turn_queue()
 	_build_squad_ledger()
@@ -381,9 +392,12 @@ func _build_command_panel() -> void:
 	_root.add_child(_command_slider)
 	_command_panel_content = _panel(14, 10)
 	_command_panel_content.name = "CommandInkPanel"
-	_command_panel_content.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_command_panel_content.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_command_slider.add_child(_command_panel_content)
+	var stack := _box(VBoxContainer.new(), 6)
+	stack.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_command_slider.add_child(stack)
+	_build_aim_pad(stack)
+	stack.add_child(_command_panel_content)
 
 	_actor_name_label = _label("HeaderSlab", "primary")
 	_actor_name_label.name = "ActorNameLabel"
@@ -410,7 +424,12 @@ func _build_command_panel() -> void:
 	_prev_target_btn.name = "PrevTargetButton"
 	_next_target_btn = _button("COMBAT_NEXT", Vector2(62, 48), step_target.bind(1))
 	_next_target_btn.name = "NextTargetButton"
-	for btn in [_aim_btn, _commit_btn, _prev_target_btn, _next_target_btn]:
+	_row_btn = _button("COMBAT_ROW", Vector2(62, 48), flip_row)
+	_row_btn.name = "RowFlipButton"
+	for btn in [_prev_target_btn, _next_target_btn, _row_btn]:
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	for btn in [_aim_btn, _commit_btn, _prev_target_btn, _next_target_btn, _row_btn]:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	_command_rows_vbox = _box(VBoxContainer.new(), 4)
@@ -449,12 +468,41 @@ func _build_command_panel() -> void:
 	_compact_command_container.add_child(_compact_scroll)
 	_compact_steppers = _box(HBoxContainer.new(), 8)
 	_compact_command_container.add_child(_compact_steppers)
-	_compact_steppers.add_child(_prev_target_btn)
-	_compact_steppers.add_child(_next_target_btn)
 	_compact_cta = _box(HBoxContainer.new(), 8)
 	_compact_command_container.add_child(_compact_cta)
 
 	_command_slider.call("slide_out", false)
+
+
+## Wide and Medium, while aiming: what the move will hit, target steppers and camera angles.
+func _build_aim_pad(parent: Node) -> void:
+	_aim_pad = _panel(12, 8)
+	_aim_pad.name = "AimPad"
+	parent.add_child(_aim_pad)
+	var vb := _box(VBoxContainer.new(), 4)
+	_aim_pad.add_child(vb)
+	_aim_readout = _label("BodySansSemiBold")
+	_aim_readout.name = "AimReadout"
+	_aim_readout.clip_text = true
+	_aim_readout.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	vb.add_child(_aim_readout)
+	_aim_pad_row = _box(HBoxContainer.new(), 6)
+	vb.add_child(_aim_pad_row)
+	for command in ["cam_left", "cam_high", "cam_right", "cam_reset"]:
+		var btn := _button("", Vector2(54, 48), func() -> void: camera_command.emit(command))
+		btn.press_cue = "revolver_tick"
+		_aim_pad_row.add_child(btn)
+		_cam_btns[command] = btn
+
+
+## Labels that float over each enemy row while a row move is aimed.
+func _build_row_pills() -> void:
+	for row in ["front", "back"]:
+		var pill := _button("COMBAT_ROW_" + row.to_upper(), Vector2(130, 48), _on_row_pill_pressed.bind(row))
+		pill.name = "RowPill_" + row
+		pill.visible = false
+		_enemy_plates_layer.add_child(pill)
+		_row_pills[row] = pill
 
 
 ## Compact has no room for the ticker in the top bar, so it floats while the drawer is closed.
@@ -524,6 +572,8 @@ func _update_tier_layout() -> void:
 		_move_to(_readout_label, _compact_command_container)
 		_compact_command_container.move_child(_readout_label, 2)
 		_move_ctas(_compact_cta)
+		for btn in [_prev_target_btn, _row_btn, _next_target_btn]:
+			_move_to(btn, _compact_steppers)
 	else:
 		_move_to(_actor_name_label, _wide_left)
 		_move_to(_actor_role_label, _wide_left)
@@ -532,6 +582,9 @@ func _update_tier_layout() -> void:
 		_move_to(_wide_cta, _wide_left)
 		_move_ctas(_wide_cta)
 		_move_to(_command_rows_vbox, _wide_right)
+		for btn in [_next_target_btn, _row_btn, _prev_target_btn]:
+			_move_to(btn, _aim_pad_row)
+			_aim_pad_row.move_child(btn, 0)
 	# One line on Compact, where height is short; the full text elsewhere
 	_readout_label.size_flags_vertical = Control.SIZE_FILL if compact else Control.SIZE_EXPAND_FILL
 	_readout_label.max_lines_visible = 1 if compact else -1
@@ -556,6 +609,16 @@ func _update_button_prompts() -> void:
 	_aim_btn.text = glyphs[0] + _t("UI_CTA_AIM")
 	_commit_btn.text = glyphs[1] + _t("UI_CTA_COMMIT")
 	_back_btn.text = glyphs[2] + _t("UI_CTA_BACK")
+	var hints := {"cam_left": "", "cam_high": "", "cam_right": "", "cam_reset": ""}
+	match ResponsiveLayout.current_input_mode:
+		ResponsiveLayout.InputMode.GAMEPAD:
+			hints = {"cam_left": "LB", "cam_high": "Y", "cam_right": "RB", "cam_reset": "R3"}
+		ResponsiveLayout.InputMode.KEYBOARD_MOUSE:
+			hints = {"cam_left": "Q", "cam_high": "T", "cam_right": "E", "cam_reset": "C"}
+	var faces := {"cam_left": "↶", "cam_high": "↑", "cam_right": "↷", "cam_reset": "↺"}
+	for command in _cam_btns:
+		_cam_btns[command].text = (faces[command] + " " + hints[command]).strip_edges()
+		_cam_btns[command].tooltip_text = _t("COMBAT_" + command.to_upper())
 
 
 # ============================================================================
@@ -580,8 +643,18 @@ func _update_step_ui() -> void:
 	_commit_btn.visible = aiming
 	_back_btn.visible = aiming
 	_compact_steppers.visible = aiming
-	_prev_target_btn.visible = aiming and _is_compact()
-	_next_target_btn.visible = aiming and _is_compact()
+	_aim_pad.visible = aiming and not _is_compact()
+	var can_step: bool = _preview["mode"] == "row" or not CombatTargeting.GROUP_MODES.has(_preview["mode"])
+	_prev_target_btn.visible = can_step
+	_next_target_btn.visible = can_step
+	_row_btn.visible = not _other_row_ids().is_empty()
+	for row in _row_pills:
+		_row_pills[row].visible = false  # placed each frame by update_enemy_plate_positions
+	if _engine != null:
+		_refresh_enemy_plates()
+		_aim_readout.text = _aim_text()
+		if _is_compact():
+			_readout_label.text = _aim_readout.text if aiming else _t(String(_current_skill().get("description", "")))
 	_compact_scroll.custom_minimum_size.y = 48.0 if aiming else 100.0
 	var ap := int(_active_actor().get("ap", 0))
 	for btn in _skill_buttons:
@@ -667,18 +740,150 @@ func _on_skill_button_clicked(index: int) -> void:
 func step_target(direction: int) -> void:
 	if not _input_unlocked or _engine == null:
 		return
-	var skill := _current_skill()
-	var ids: Array = _engine.get_valid_targets(skill).map(func(c: Dictionary) -> String: return String(c["id"]))
-	if ids.size() < 2 or not String(skill.get("target_mode", "")).begins_with("single_"):
-		return
-	_select_target(ids[posmod(ids.find(_selected_target_id) + direction, ids.size())])
+	var mode := String(_preview["mode"])
+	if mode == "row":
+		flip_row()
+	elif not CombatTargeting.GROUP_MODES.has(mode):
+		var ids := _valid_target_ids()
+		if ids.size() > 1:
+			_select_target(ids[posmod(ids.find(_selected_target_id) + direction, ids.size())])
+
+
+## Aim at the other enemy row, at the place closest to the current one.
+func flip_row() -> void:
+	var ids := _other_row_ids()
+	if _input_unlocked and not ids.is_empty():
+		var foes := get_combatants().filter(func(c: Dictionary) -> bool: return String(c["faction"]) == "enemy" and bool(c["alive"]))
+		var here := CombatTargeting.row_in_order(foes, _preview["row"]).map(func(c: Dictionary) -> String: return String(c["id"]))
+		_select_target(ids[clampi(here.find(_selected_target_id), 0, ids.size() - 1)])
+
+
+func _other_row_ids() -> Array:
+	if not String(_preview["mode"]) in ["single_enemy", "splash", "row"]:
+		return []
+	var foes := get_combatants().filter(func(c: Dictionary) -> bool: return String(c["faction"]) == "enemy" and bool(c["alive"]))
+	return CombatTargeting.row_in_order(foes, "back" if _preview["row"] == "front" else "front").map(func(c: Dictionary) -> String: return String(c["id"]))
+
+
+func _valid_target_ids() -> Array:
+	return _engine.get_valid_targets(_current_skill()).map(func(c: Dictionary) -> String: return String(c["id"]))
 
 
 func _select_target(cid: String) -> void:
 	_selected_target_id = cid
+	_update_preview()
 	_play_sfx("revolver_tick")
 	target_selected.emit(cid)
-	_refresh_enemy_plates()
+	_update_step_ui()
+
+
+## First tap aims at a target, a second tap on it commits. Same for nameplates, row labels and the arena.
+func tap_target(cid: String) -> void:
+	if not _input_unlocked or _engine == null:
+		return
+	if not _valid_target_ids().has(cid):
+		_play_sfx("dry_fire")
+		return
+	var already_aimed: bool = _preview["primary"].has(cid)
+	if _step == Step.TARGET_AIM and already_aimed:
+		request_commit()
+	elif request_aim() and not already_aimed:
+		_select_target(cid)
+
+
+## Tap on the 3D arena: takes the nearest valid target within reach of a thumb.
+func tap_arena(at: Vector2, camera: Camera3D, actors: Dictionary) -> void:
+	if not _input_unlocked or _engine == null:
+		return
+	var best := ""
+	var best_dist := TAP_HALO_PX
+	for cid in _valid_target_ids():
+		if not actors.has(cid):
+			continue
+		var chest: Vector3 = actors[cid].global_position + Vector3(0.0, 1.1, 0.0)
+		if camera.is_position_behind(chest):
+			continue
+		var dist := camera.unproject_position(chest).distance_to(at)
+		if dist < best_dist:
+			best = cid
+			best_dist = dist
+	if best != "":
+		tap_target(best)
+
+
+func _on_row_pill_pressed(row: String) -> void:
+	if row == _preview["row"]:
+		request_commit()
+	else:
+		flip_row()
+
+
+func set_high_angle_active(active: bool) -> void:
+	_cam_btns["cam_high"].call("set_active", active)
+
+
+# ============================================================================
+# Who the move hits
+# ============================================================================
+
+func set_rows(rows: Dictionary) -> void:
+	_rows = rows
+
+
+## Combatants with the row they stand in.
+func get_combatants() -> Array:
+	return _engine.state.get("combatants", []).map(func(c: Dictionary) -> Dictionary:
+		return c.merged({"row": _rows[c["id"]]}, true) if _rows.has(c["id"]) else c
+	)
+
+
+func get_preview() -> Dictionary:
+	return _preview
+
+
+func _update_preview() -> void:
+	_preview = CombatTargeting.compute_preview(_current_skill() if _input_unlocked else {}, _selected_target_id, get_combatants())
+
+
+func _aim_text() -> String:
+	var hit: Array = _preview["primary"]
+	var parts: PackedStringArray = []
+	match String(_preview["mode"]):
+		"row":
+			parts.append("%s · %s" % [_t("COMBAT_ROW_" + String(_preview["row"]).to_upper()), _t("COMBAT_AIM_COUNT", {"count": hit.size()})])
+		"all_enemies":
+			parts.append(_t("COMBAT_AIM_COUNT", {"count": hit.size()}))
+		"ricochet":
+			parts.append(_t("COMBAT_AIM_RICOCHET", {"count": _preview["bounces"], "odds": _preview["bounce_odds"]}))
+		_:
+			if not hit.is_empty():
+				parts.append("◎ " + String(_engine.get_combatant(hit[0]).get("name", "")))
+			if not _preview["secondary"].is_empty():
+				parts.append(_t("COMBAT_AIM_SPLASH", {"count": _preview["secondary"].size()}))
+	var breakable := 0
+	var winding := 0
+	for c in get_combatants():
+		var intent := CombatTargeting.intent_state(c, _current_skill(), _preview) if String(c["faction"]) == "enemy" else ""
+		breakable += int(intent == "breakable")
+		winding += int(intent != "")
+	if breakable > 0:
+		parts.append(_t("COMBAT_AIM_BREAKABLE", {"count": breakable}))
+	elif winding > 0:
+		parts.append(_t("COMBAT_AIM_WINDING", {"count": winding}))
+	return " · ".join(parts)
+
+
+func _intent_text(foe: Dictionary, state: String) -> String:
+	var intent: Dictionary = foe["pending_intent"]
+	var skill := _t(String(intent.get("skill_name", "")))
+	match state:
+		"breakable":
+			return _t("COMBAT_INTENT_BREAK", {"skill": skill})
+		"unstoppable":
+			return _t("COMBAT_INTENT_UNSTOPPABLE", {"skill": skill})
+	var locked: Array = intent.get("locked_target_ids", [])
+	var at := _t("COMBAT_INTENT_ALL") if locked.size() != 1 else String(_engine.get_combatant(locked[0]).get("name", "")).split(" ")[0]
+	return _t("COMBAT_INTENT", {"skill": skill, "target": at})
 
 
 # ============================================================================
@@ -690,6 +895,7 @@ func refresh_state(engine: BattleEngine, selected_skill_id: String, selected_tar
 	_current_skill_id = selected_skill_id
 	_selected_target_id = selected_target_id
 	_input_unlocked = input_unlocked
+	_update_preview()
 	_round_label.text = "★ " + _t("COMBAT_ROUND", {"round": int(engine.state.get("round", 1))})
 	_refresh_turn_queue()
 	_refresh_squad_ledger()
@@ -721,10 +927,14 @@ func _slide_command_panel(open: bool) -> void:
 	_command_slider.call("slide_in" if open else "slide_out", true)
 
 
-## Share of the screen the open drawer hides. Only the Compact drawer reaches up to the fight.
+## Share of the screen on the right that the view should keep the fight clear of: the Compact drawer,
+## or on larger screens the aim pad when a move hits several enemies.
 func get_covered_right() -> float:
-	if not _is_compact() or not bool(_command_slider.get("is_open")) or _root.size.x <= 0.0:
+	if not bool(_command_slider.get("is_open")) or _root.size.x <= 0.0:
 		return 0.0
+	if not _is_compact():
+		var several: bool = _preview["primary"].size() + _preview["secondary"].size() > 1
+		return 0.35 if _step == Step.TARGET_AIM and several else 0.0
 	return (_command_slider.size.x + 12.0) / _root.size.x
 
 
@@ -749,7 +959,7 @@ func _refresh_skills() -> void:
 func _refresh_turn_queue() -> void:
 	_clear(_turn_queue_vbox)
 	_clear(_turn_ticker_hbox)
-	var upcoming := _engine.get_upcoming_turn_ids(6)
+	var upcoming := _engine.get_upcoming_turn_ids(5 if _current_tier == ResponsiveLayout.Tier.MEDIUM else 6)
 	for i in range(upcoming.size()):
 		var c := _engine.get_combatant(upcoming[i])
 		var foe := String(c["faction"]) == "enemy"
@@ -766,11 +976,16 @@ func _refresh_turn_queue() -> void:
 		name_lbl.text = ("▶ " if i == 0 else "") + short
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_lbl)
+		var winding := foe and CombatTargeting.intent_state(c, {}, {}) != ""
+		if winding:
+			var mark := _label("MicroChrome", "danger")
+			mark.text = "!"
+			row.add_child(mark)
 		if foe:
 			row.add_child(SIC.FoeBadge.new())
 
 		var chip := _label("MicroChrome", ink)
-		chip.text = ("▶" if i == 0 else "") + ("◆" if foe else "") + short.substr(0, 4)
+		chip.text = ("▶" if i == 0 else "") + ("◆" if foe else "") + short.substr(0, 4) + ("!" if winding else "")
 		_turn_ticker_hbox.add_child(chip)
 
 
@@ -778,6 +993,7 @@ func _refresh_squad_ledger() -> void:
 	_clear(_squad_vbox)
 	_clear(_squad_compact_vbox)
 	var active_id := _engine.get_active_combatant_id()
+	var threats := CombatTargeting.squad_threats(get_combatants())
 	for c in _engine.state.get("combatants", []):
 		if String(c["faction"]) != "player":
 			continue
@@ -796,6 +1012,12 @@ func _refresh_squad_ledger() -> void:
 			pill.setup(String(st["kind"]).capitalize())
 			pill.set_turns(int(st["turns_remaining"]))
 			pills.add_child(pill)
+		var threat := String(threats.get(String(c["id"]), ""))
+		if threat != "":
+			var warning := _label("MicroChrome", "danger")
+			warning.name = "ThreatPill"
+			warning.text = _t("COMBAT_THREAT_SINGLE" if threat == "single" else "COMBAT_THREAT_ALL")
+			pills.add_child(warning)
 		if pills.get_child_count() > 0:
 			card.add_child(pills)
 		else:
@@ -803,8 +1025,8 @@ func _refresh_squad_ledger() -> void:
 
 		var row := _box(HBoxContainer.new(), 6)
 		_squad_compact_vbox.add_child(row)
-		var name_lbl := _label("MicroChrome", "primary" if is_active else "text_primary")
-		name_lbl.text = String(c["name"]).substr(0, 4).to_upper()
+		var name_lbl := _label("MicroChrome", "danger" if threat != "" else ("primary" if is_active else "text_primary"))
+		name_lbl.text = ("⚠" if threat != "" else "") + String(c["name"]).substr(0, 4).to_upper()
 		name_lbl.custom_minimum_size.x = 44
 		row.add_child(name_lbl)
 		row.add_child(_hp_track(c, 70))
@@ -844,7 +1066,8 @@ static func _set_track(track: Control, c: Dictionary) -> void:
 # ============================================================================
 
 func _refresh_enemy_plates() -> void:
-	for c in _engine.state.get("combatants", []):
+	var shrink := _input_unlocked and (_step == Step.TARGET_AIM or _is_compact())
+	for c in get_combatants():
 		if String(c["faction"]) != "enemy":
 			continue
 		var cid := String(c["id"])
@@ -853,14 +1076,27 @@ func _refresh_enemy_plates() -> void:
 		var plate: Control = _enemy_plates[cid]
 		plate.set_meta("alive", bool(c["alive"]))
 		plate.visible = bool(c["alive"])
-		var targeted := cid == _selected_target_id and _input_unlocked
+		var full := not shrink or CombatTargeting.keeps_full_plate(_preview, c)
+		plate.set_meta("full", full)
+		plate.custom_minimum_size = Vector2(120, SIC.MIN_TOUCH) if full else Vector2(64, 0)
+		var hit := _input_unlocked and CombatTargeting.is_hit(_preview, cid)
 		var name_lbl: Label = plate.find_child("PlateName", true, false)
-		name_lbl.text = ("◎ " if targeted else "") + String(c["name"]).to_upper()
-		_set_ink(name_lbl, "primary" if targeted else "text_primary")
-		_set_track(plate.find_child("PlateTrack", true, false), c)
+		name_lbl.visible = full
+		name_lbl.text = ("◎ " if hit else "") + String(c["name"]).to_upper()
+		_set_ink(name_lbl, "primary" if hit else "text_primary")
+		var track: Control = plate.find_child("PlateTrack", true, false)
+		track.custom_minimum_size.x = 100 if full else 44
+		_set_track(track, c)
 		var status_lbl: Label = plate.find_child("PlateStatus", true, false)
 		status_lbl.text = _status_text(c)
-		status_lbl.visible = status_lbl.text != ""
+		status_lbl.visible = full and status_lbl.text != ""
+		var intent := CombatTargeting.intent_state(c, _current_skill(), _preview)
+		var intent_lbl: Label = plate.find_child("PlateIntent", true, false)
+		intent_lbl.visible = intent != ""
+		if intent != "":
+			intent_lbl.text = _intent_text(c, intent)
+			_set_ink(intent_lbl, "primary" if intent == "breakable" else "danger")
+		plate.reset_size()
 
 
 func _create_enemy_plate(cid: String) -> Control:
@@ -871,6 +1107,9 @@ func _create_enemy_plate(cid: String) -> Control:
 	var vb := _box(VBoxContainer.new(), 3)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	plate.add_child(vb)
+	var intent_lbl := _label("MicroChrome", "danger")
+	intent_lbl.name = "PlateIntent"
+	vb.add_child(intent_lbl)
 	var name_lbl := _label("MicroChrome")
 	name_lbl.name = "PlateName"
 	vb.add_child(name_lbl)
@@ -905,20 +1144,9 @@ func _on_enemy_plate_gui_input(event: InputEvent, cid: String) -> void:
 	elif _held_plate_id == cid:
 		_held_plate_id = ""
 		_hide_inspect_popup()
-		_on_enemy_plate_clicked(cid)
+		tap_target(cid)
 	else:
 		_hide_inspect_popup()
-
-
-func _on_enemy_plate_clicked(cid: String) -> void:
-	if not _input_unlocked:
-		return
-	var valid := _engine.get_valid_targets(_current_skill()).any(func(c: Dictionary) -> bool: return String(c["id"]) == cid)
-	if not valid:
-		_play_sfx("dry_fire")
-		return
-	if request_aim():
-		_select_target(cid)
 
 
 func show_inspect(cid: String) -> void:
@@ -931,6 +1159,9 @@ func show_inspect(cid: String) -> void:
 		lines.append(_t("COMBAT_INSPECT_SHIELD", {"shield": int(c["shield"])}))
 	for st in _live_statuses(c):
 		lines.append("%s · %dT" % [_t(String(st["kind"]).capitalize()), int(st["turns_remaining"])])
+	var intent := CombatTargeting.intent_state(c, {}, {})
+	if intent != "":
+		lines.append(_intent_text(c, intent))
 	_inspect_body.text = "\n".join(lines)
 	_inspect_popup.visible = true
 	_inspect_popup.reset_size()
@@ -948,8 +1179,11 @@ func update_enemy_plate_positions(camera: Camera3D, actors: Dictionary) -> void:
 	if camera == null:
 		return
 	var placed: Array[Rect2] = []
+	placed.append_array(_place_row_pills(camera, actors))
+	# The target keeps its spot, then full plates choose, then health bars
+	var rank := func(cid: String) -> int: return 0 if cid == _selected_target_id else (1 if _enemy_plates[cid].get_meta("full") else 2)
 	var ids := _enemy_plates.keys()
-	ids.sort_custom(func(a: String, b: String) -> bool: return a == _selected_target_id and b != a)  # the target keeps its spot
+	ids.sort_custom(func(a: String, b: String) -> bool: return rank.call(a) < rank.call(b))
 	for cid in ids:
 		var plate: Control = _enemy_plates[cid]
 		if not actors.has(cid) or not is_instance_valid(actors[cid]):
@@ -963,11 +1197,36 @@ func update_enemy_plate_positions(camera: Camera3D, actors: Dictionary) -> void:
 		var width := _root.size.x * (1.0 - get_covered_right())
 		var room := Rect2(0.0, 62.0, maxf(0.0, width - plate.size.x), maxf(0.0, _root.size.y - plate.size.y - 62.0))
 		if _input_unlocked:
-			spot = _clear_spot(Rect2(spot.clamp(room.position, room.end), plate.size), placed, room)  # a target stays tappable
+			var own := spot.clamp(room.position, room.end)
+			spot = _clear_spot(Rect2(own, plate.size), placed, room)  # a target stays tappable
+			if not plate.get_meta("full") and spot.distance_to(own) > 40.0:
+				plate.visible = false  # a bare health bar means nothing far from its enemy
+				continue
 			placed.append(Rect2(spot, plate.size))
 		else:
 			plate.visible = room.has_point(spot)  # close-ups push plates under the top bar
 		plate.position = spot
+
+
+## Returns the space they take.
+func _place_row_pills(camera: Camera3D, actors: Dictionary) -> Array[Rect2]:
+	var taken: Array[Rect2] = []
+	var shown: bool = _input_unlocked and _step == Step.TARGET_AIM and _preview["mode"] == "row"
+	for row in _row_pills:
+		var pill: Control = _row_pills[row]
+		var feet: Array[Vector2] = []
+		for cid in _enemy_plates:
+			if String(_rows.get(cid, "front")) == row and bool(_enemy_plates[cid].get_meta("alive")) and actors.has(cid):
+				if not camera.is_position_behind(actors[cid].global_position):
+					feet.append(_to_hud(camera.unproject_position(actors[cid].global_position)))
+		pill.visible = shown and not feet.is_empty()
+		if pill.visible:
+			var center := feet.reduce(func(a: Vector2, b: Vector2) -> Vector2: return a + b, Vector2.ZERO) as Vector2 / feet.size()
+			pill.call("set_active", row == _preview["row"])
+			var spot := (center + Vector2(-pill.size.x * 0.5, 14.0)).clamp(Vector2.ZERO, (_root.size - pill.size).max(Vector2.ZERO))
+			pill.position = _clear_spot(Rect2(spot, pill.size), taken, Rect2(Vector2.ZERO, _root.size - pill.size))
+			taken.append(Rect2(pill.position, pill.size))
+	return taken
 
 
 ## The nearest place above, or failing that below, that no other plate takes.

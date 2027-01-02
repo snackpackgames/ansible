@@ -120,7 +120,7 @@ func test_unaffordable_skill_cannot_be_aimed_by_any_route() -> void:
 
 	assert_false(_hud.request_aim(), "AIM, Enter, Space and gamepad A")
 	assert_eq(_hud._readout_label.text, "Not Enough AP")
-	_hud._on_enemy_plate_clicked("enemy_deadeye")
+	_hud.tap_target("enemy_deadeye")
 	_hud._on_skill_button_clicked(1)
 	assert_eq(_hud.get_step(), StarlightInkCombatHUD.Step.MOVE_SELECT, "A nameplate or a second tap can't aim it either")
 
@@ -132,7 +132,7 @@ func test_targets_follow_the_move() -> void:
 	watch_signals(_hud)
 	_engine.state["current_turn_idx"] = _engine.state["turn_order"].find("drifter_syl")
 	_hud.refresh_state(_engine, "med_stim", "drifter_vega", true)
-	_hud._on_enemy_plate_clicked("enemy_hound")
+	_hud.tap_target("enemy_hound")
 	assert_signal_not_emitted(_hud, "target_selected", "A heal can't target an outlaw")
 	_hud.step_target(1)
 	assert_signal_emitted_with_parameters(_hud, "target_selected", ["drifter_krix"])
@@ -162,7 +162,7 @@ func test_touch_swarm_nameplate_hit_slop_and_selection() -> void:
 	assert_gte(plate.custom_minimum_size.y, 48.0, "Overhead nameplate enforces >= 48dp touch hit-slop")
 
 	watch_signals(_hud)
-	_hud._on_enemy_plate_clicked("enemy_hound")
+	_hud.tap_target("enemy_hound")
 
 	assert_signal_emitted(_hud, "target_selected")
 	assert_eq(_hud._selected_target_id, "enemy_hound", "Direct nameplate tap selects target")
@@ -260,14 +260,15 @@ func test_panels_stay_on_screen_at_every_size() -> void:
 				await wait_process_frames(3)
 				var screen := Rect2(Vector2.ZERO, Vector2(size))
 				var tag := "%s pseudo=%s aiming=%s" % [size, pseudo, aiming]
-				var shown: Array = [_hud._command_panel_content, _hud._title_panel, _hud._dispatch_panel, _hud._palette_btn, _hud._settings_btn, _hud._squad_panel, _hud._squad_compact_strip, _hud._turn_queue_panel, _hud._turn_ticker_panel]
+				var shown: Array = [_hud._command_panel_content, _hud._aim_pad, _hud._title_panel, _hud._dispatch_panel, _hud._palette_btn, _hud._settings_btn, _hud._squad_panel, _hud._squad_compact_strip, _hud._turn_queue_panel, _hud._turn_ticker_panel]
 				shown = shown.filter(func(c: Control) -> bool: return c.is_visible_in_tree())
 				for ctl in shown:
 					assert_true(screen.encloses(ctl.get_global_rect()), "%s: %s off screen %s" % [tag, ctl.name, ctl.get_global_rect()])
 					for other in shown:
 						if other != ctl:
 							assert_false(ctl.get_global_rect().intersects(other.get_global_rect()), "%s: %s overlaps %s" % [tag, ctl.name, other.name])
-				for btn in [_hud._aim_btn, _hud._commit_btn, _hud._back_btn, _hud._prev_target_btn, _hud._next_target_btn]:
+				assert_eq(_hud._next_target_btn.is_visible_in_tree(), aiming, "%s: target steppers" % tag)
+				for btn in [_hud._aim_btn, _hud._commit_btn, _hud._back_btn, _hud._prev_target_btn, _hud._row_btn, _hud._next_target_btn] + _hud._cam_btns.values():
 					if btn.is_visible_in_tree():
 						assert_gte(minf(btn.size.x, btn.size.y), 48.0, "%s: %s is big enough to tap" % [tag, btn.name])
 
@@ -320,6 +321,9 @@ func test_live_battle_with_keyboard_gamepad_and_right_click() -> void:
 	var right_click := _mouse(true)
 	right_click.button_index = MOUSE_BUTTON_RIGHT
 	arena._unhandled_input(right_click)
+	right_click = _mouse(false)
+	right_click.button_index = MOUSE_BUTTON_RIGHT
+	arena._unhandled_input(right_click)
 	assert_eq(hud.get_step(), step.MOVE_SELECT, "Right-click goes back")
 
 	arena._unhandled_input(_pad(JOY_BUTTON_START))
@@ -359,6 +363,8 @@ func test_hud_is_locked_while_the_server_answers() -> void:
 	assert_eq(hud.get_step(), StarlightInkCombatHUD.Step.MOVE_SELECT)
 	await wait_until(func() -> bool: return arena._input_unlocked, 2.0)
 	assert_true(hud.request_aim(), "A refused move can be tried again")
+	assert_true((arena._actors[arena._selected_target_id] as DrifterActor3D)._target_reticle.visible, "Its target is still marked")
+	assert_eq(hud.get_preview()["primary"], [arena._selected_target_id], "And so is who it hits")
 
 
 func test_nameplates_never_cover_each_other() -> void:

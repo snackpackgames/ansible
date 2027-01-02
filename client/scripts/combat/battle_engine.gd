@@ -80,6 +80,12 @@ func get_valid_targets(skill: Dictionary) -> Array[Dictionary]:
 			return [actor]
 		"single_ally":
 			return get_living_by_faction(own_side)
+		"single_downed_ally":
+			var downed: Array[Dictionary] = []
+			for c in state["combatants"]:
+				if String(c["faction"]) == own_side and not bool(c["alive"]):
+					downed.append(c)
+			return downed
 	return get_living_by_faction("player" if own_side == "enemy" else "enemy")
 
 
