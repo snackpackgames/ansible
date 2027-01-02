@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="CharacterPalette" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/visual/character_palette.gd" id="1_pal"]
+
+[resource]
+script = ExtResource("1_pal")
+region_names = PackedStringArray("fixed", "body", "grip", "trim", "plasma")
+reference = PackedColorArray(1.0000, 1.0000, 1.0000, 1, 0.2941, 0.3216, 0.3451, 1, 0.4902, 0.2941, 0.1490, 1, 0.8314, 0.5765, 0.1961, 1, 0.2353, 0.9098, 0.9608, 1)
+colors = PackedColorArray(1.0000, 1.0000, 1.0000, 1, 0.2941, 0.3216, 0.3451, 1, 0.4902, 0.2941, 0.1490, 1, 0.8314, 0.5765, 0.1961, 1, 0.2353, 0.9098, 0.9608, 1)
+material_regions = {}

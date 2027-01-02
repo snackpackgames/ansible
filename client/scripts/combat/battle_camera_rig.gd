@@ -53,6 +53,9 @@ var viewport_aspect: float = 16.0 / 9.0
 var target_cam_yaw_deg: float = 0.0 # clamped -24..+24 deg
 var target_cam_elev: float = 0.0 # clamped 0..+2.8 m
 var high_angle_mode: bool = false # one-tap HIGH (+2.15m lift, +1.25m pullback)
+## Share of the screen width a side panel covers on the right; the view turns to keep the fight in the clear part.
+var covered_right: float = 0.0
+var _covered_right_now: float = 0.0
 var back_row_focus_lift: float = 0.0 # automatic +0.90m lift when targeting Back Row
 
 var _desired_pos := Vector3(0.0, 5.2, 11.5)
@@ -636,6 +639,9 @@ func step_camera(delta: float) -> void:
 		var final_pos := camera.global_position + shake_offset
 		if final_pos.distance_squared_to(_current_look) > 0.001:
 			camera.look_at_from_position(final_pos, _current_look, Vector3.UP)
+			_covered_right_now = covered_right if _is_steady_wide_only() else lerpf(_covered_right_now, covered_right, weight)
+			var half_view := tan(deg_to_rad(camera.fov * 0.5)) * viewport_aspect
+			camera.rotate_object_local(Vector3.UP, -atan(half_view * _covered_right_now))
 			if not _is_steady_wide_only():
 				camera.rotate_object_local(Vector3.FORWARD, deg_to_rad(_current_roll_deg + _roll_kick_deg))
 

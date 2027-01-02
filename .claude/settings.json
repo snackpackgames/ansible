@@ -3,6 +3,7 @@
     "allow": [
       "Bash(bash scripts/test.sh*)",
       "Bash(bash scripts/build_wasm.sh*)",
+      "Bash(bash scripts/setup_blender.sh)",
       "Bash(cargo fmt *)",
       "Bash(cargo clippy *)",
       "Bash(cargo test *)",

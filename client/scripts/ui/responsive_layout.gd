@@ -92,10 +92,21 @@ static func classify_tier(usable_width: float, usable_height: float) -> int:
 	return Tier.WIDE
 
 
+## Canvas size for a window. Up to 1280x720 dp one canvas unit is one dp, so phones really get the
+## Compact tier at a readable size; larger windows scale the 1280x720 design up.
+static func content_scale_base(window_px: Vector2, screen_scale: float) -> Vector2i:
+	var dp := window_px / maxf(1.0, screen_scale)
+	return Vector2i(dp.round()).clamp(Vector2i.ONE, Vector2i(1280, 720))
+
+
 func _update_layout() -> void:
 	var vp := get_viewport()
 	if vp == null:
 		return
+	if vp is Window:
+		var base := content_scale_base(Vector2((vp as Window).size), DisplayServer.screen_get_scale())
+		if (vp as Window).content_scale_size != base:
+			(vp as Window).content_scale_size = base
 	var vp_size := vp.get_visible_rect().size
 	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
 		return
@@ -115,10 +126,12 @@ func _read_platform_safe_margins(vp_size: Vector2) -> Dictionary:
 	if safe.size.x <= 0 or safe.size.y <= 0:
 		return {"left": 0, "top": 0, "right": 0, "bottom": 0}
 
-	var left_px := maxi(0, safe.position.x)
-	var top_px := maxi(0, safe.position.y)
-	var right_px := maxi(0, int(win_size.x) - (safe.position.x + safe.size.x))
-	var bottom_px := maxi(0, int(win_size.y) - (safe.position.y + safe.size.y))
+	# Window pixels to canvas units
+	var to_canvas := vp_size / win_size
+	var left_px := maxi(0, ceili(safe.position.x * to_canvas.x))
+	var top_px := maxi(0, ceili(safe.position.y * to_canvas.y))
+	var right_px := maxi(0, ceili((win_size.x - safe.end.x) * to_canvas.x))
+	var bottom_px := maxi(0, ceili((win_size.y - safe.end.y) * to_canvas.y))
 	if left_px > 0:
 		left_px += SAFE_EDGE_BREATHING_PX
 	if right_px > 0:

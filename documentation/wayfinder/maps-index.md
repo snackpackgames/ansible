@@ -39,7 +39,7 @@ All major feature areas of Ansible are charted as Wayfinder Maps on GitHub Issue
 | [[Prototype] Low-poly 3D character rig and palette-mask recolorable shader for WebGL2](https://github.com/snackpackgames/ansible/issues/14) (`#14`) | `wayfinder:prototype` | **Resolved** ([0014 resolution](resolutions/0014-lowpoly-character-pipeline-and-palette-shader.md)) |
 | [[Grilling] Archetype silhouettes, palette grammar & socketed futuristic-cowboy accessories](https://github.com/snackpackgames/ansible/issues/15) (`#15`) | `wayfinder:grilling` | **Frontier (unblocked)** |
 | [[Prototype] Signal Mystic humanoid rig, WebGL2 4-bone skinning, mesh-join export & battle animation clips](https://github.com/snackpackgames/ansible/issues/100) (`#100`) | `wayfinder:prototype` | **Frontier (unblocked)** |
-| [[Prototype] Cyber-Drifter scripted build, PS1 textures, humanoid rig & battle clips](https://github.com/snackpackgames/ansible/issues/124) (`#124`) | `wayfinder:prototype` | **Resolved** ([#124](https://github.com/snackpackgames/ansible/issues/124)) |
+| [[Prototype] Cyber-Drifter scripted build, PS1 textures, humanoid rig & battle clips](https://github.com/snackpackgames/ansible/issues/124) (`#124`) | `wayfinder:prototype` | **Frontier (unblocked)** |
 | [[Prototype] Indemnitor scripted build, PS1 textures, humanoid rig & battle clips](https://github.com/snackpackgames/ansible/issues/125) (`#125`) | `wayfinder:prototype` | **Frontier (unblocked)** |
 
 ## [Map: Roguelike Expeditions, Fog-of-War Star Map, Ships & Narrative Scenes](https://github.com/snackpackgames/ansible/issues/16) (`#16`)
