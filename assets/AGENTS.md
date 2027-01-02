@@ -169,6 +169,12 @@ good review render.
   files beside the GLB with `export_glb.py --copy`, and keep the region map's import
   lossless with no mipmaps and `detect_3d/compress_to=0`, or the IDs get corrupted. On
   generated meshes, face part tags can also drive these region IDs.
+- **Thin lines** (trim, seams): a line about an atlas pixel wide turns into a staircase. Bake the
+  distance to it into a trim map (`bake_trim_map` in Signal Mystic's build script) and let
+  `character_palette.gdshader` draw it: R = trimmed edge, G = dark line, same lossless import as
+  the region map. The palette's `trim_widths` sets the widths, and its `trim_outer` and
+  `trim_inner` regions the colours. `smooth_region` names one region, such as grimy cloth, to
+  filter smoothly; everything else keeps crisp texels.
 - **Animated screens** (CRT faces): describe each face as shapes in `P["faces"]` and
   write it as a mask (R = eyes and brows, G = mouth, one texel per screen pixel, same
   lossless import). `CrtFace` puts `crt_face.gdshader` on the screen surface, which
@@ -216,5 +222,27 @@ good review render.
   toggle), keep armature root at `(0, 0, 0)` with rotation `0` and scale `1`, preserve
   zero-weight helper/socket bones for `BoneAttachment3D`, and once rigged also verify the
   bone count and animation list (playing every clip) after re-import.
+  Add `--join <Name>` for rigged characters: it merges the parts into one skinned mesh in the
+  GLB only (at most two surfaces, so two draw calls) and leaves the `.blend`'s parts separate.
+  Clips that loop also need `settings/loop_mode: 1` in the GLB's `.import` file.
+- **Worked example**: Signal Mystic. `mystic/joints.json` lists the left side and centre,
+  `mystic/rig_signal_mystic.py` mirrors it, sets the weights and runs the pose test, and
+  `mystic/anims/build_all.py` runs that plus every clip and saves only if all checks pass. In
+  battle, `client/scripts/visual/drifter_model.gd` wraps the GLB; add a character to its
+  `MODELS` and map combatants to it in `DrifterRoster.CHARACTER_MODELS`.
+- **Weapons fit one hand size**: size the handle to the fist and put `Socket_*Hand` on the
+  handle's axis, inside the curled fingers. Signal Mystic's palm is 34 cm wide against Y33-H4W's
+  13 cm, so it has its own `signal_revolver` and `signal_shotgun`; `plasma_revolver` and
+  `coach_shotgun` don't fit it. `mystic_anim.py` wraps the fingers around the handle, and
+  `build_all.py` fails if a finger misses it or the gun cuts through the body.
+- **Two-handed clips**: pose the gun, not the arms (`mystic/anims/shotgun.py`); IK brings both
+  hands to it and the build fails if one can't reach or a wrist bends past 60°. A two-handed
+  weapon needs a full clip set, named by its `clip_prefix` in `DrifterEquipment.STARTER_WEAPONS`.
+- **Sleeve cuffs**: sleeve end, cuff and glove rim share one forearm-to-hand blend (`wrist()` in
+  the rig script), so they bend together. Share hand twist up the arm (`TWIST_SHARE`), or it
+  wrings the cuff. The build fails if a hand cuts through a cuff in any frame.
+- **Equipment picks the weapon**: a combatant's `equipment.weapon` (or
+  `DrifterRoster.STARTING_EQUIPMENT`) names a generic weapon. List each one a body can hold, with
+  the model made for its hands, in that body's `weapon_fits` in `DrifterModel.MODELS`.
 - **Review renders** (optional): an Eevee turntable, 360° over 240 frames at 30 fps, with the
   camera fixed. Approve Eevee previews before any Cycles render.

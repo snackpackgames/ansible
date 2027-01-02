@@ -1,4 +1,6 @@
-"""Shared animation utilities for Model Y33-H4W (YH_Rig).
+"""Shared animation utilities for rigged Drifters (Model Y33-H4W's YH_Rig by default).
+
+Other characters call configure(char_dir, rig_name) once before using the helpers.
 
 Provides:
 - Rest-pose reset & joint-limit clamping (hinge-only knees/elbows, wrists <= 60 deg,
@@ -22,6 +24,15 @@ JOINTS_PATH = os.path.join(CHAR_DIR, "joints.json")
 REFS_DIR = os.path.join(CHAR_DIR, "refs")
 RIG_NAME = "YH_Rig"
 FPS = 24
+
+
+def configure(char_dir, rig_name):
+    """Point the helpers at another character's folder and armature."""
+    global CHAR_DIR, JOINTS_PATH, REFS_DIR, RIG_NAME
+    CHAR_DIR = char_dir
+    JOINTS_PATH = os.path.join(char_dir, "joints.json")
+    REFS_DIR = os.path.join(char_dir, "refs")
+    RIG_NAME = rig_name
 
 
 def load_joints():

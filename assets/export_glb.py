@@ -3,25 +3,33 @@
 Run headless from the repo root:
   blender -b assets/mystic/signal_mystic.blend --python assets/export_glb.py --
       --out client/assets/characters/signal_mystic/signal_mystic.glb [--collection Model]
-      [--copy assets/mystic/textures/T_SignalMystic_Regions.png ...]
+      [--join SignalMystic] [--copy assets/mystic/textures/T_SignalMystic_Regions.png ...]
   (one command; wrapped here for reading)
 
 For static characters, applies modifiers (Mirror, Solidify); for rigged characters (an
 Armature inside the collection), exports the Armature + skinned meshes with zero-weight
 helper/socket bones preserved (export_def_bones=False) and all NLA animation clips.
+--join NAME merges the parts into one mesh called NAME, in this process only (the .blend
+keeps its separate parts), so the character costs one draw call per material.
 Re-imports the GLB into an empty scene and checks height, triangle count, object names,
-nearest-neighbour texture filtering, and (when rigged) bone count, socket bones, and
-every animation clip by playing it back. Exits non-zero if any check fails.
+nearest-neighbour texture filtering, and (when rigged) bone count, zero-weight socket bones,
+the 4-bones-per-vertex WebGL2 limit, and every animation clip by playing it back. A joined
+mesh may have at most MAX_JOINED_SURFACES surfaces. Exits non-zero if any check fails.
 --copy puts extra files the game needs beside the GLB (the palette region map and the
 reference palette resource), keeping their names.
 """
 import argparse
+import json
 import os
 import shutil
+import struct
 import sys
 
 import bpy
 from mathutils import Vector
+
+MAX_BONES_PER_VERTEX = 4
+MAX_JOINED_SURFACES = 2  # the atlas, plus one special surface such as a CRT screen
 
 
 def parse():
@@ -30,7 +38,56 @@ def parse():
     ap.add_argument("--out", required=True, help="GLB path to write")
     ap.add_argument("--collection", default="Model", help="collection holding the parts")
     ap.add_argument("--copy", nargs="*", default=[], help="extra files to copy beside the GLB")
+    ap.add_argument("--join", metavar="NAME", help="merge all parts into one mesh called NAME")
     return ap.parse_args(argv)
+
+
+def join_parts(parts, name):
+    """Merge the parts into one object. Their UV layers must share a name, or UVs are lost."""
+    uv_names = {tuple(layer.name for layer in ob.data.uv_layers) for ob in parts}
+    if len(uv_names) != 1:
+        sys.exit(f"export_glb: --join needs the same UV layers on every part, got {sorted(uv_names)}")
+    unapplied = sorted({f"{ob.name}:{md.type}" for ob in parts for md in ob.modifiers if md.type != "ARMATURE"})
+    if unapplied:
+        sys.exit(f"export_glb: --join needs these modifiers applied first: {unapplied}")
+    for ob in bpy.context.view_layer.objects:
+        ob.select_set(ob in parts)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    parts[0].name = parts[0].data.name = name
+    return [parts[0]]
+
+
+def glb_primitives(path):
+    """Every mesh primitive (= one draw call in Godot) in a GLB, as its glTF JSON."""
+    with open(path, "rb") as f:
+        f.seek(12)
+        size = struct.unpack("<I", f.read(8)[:4])[0]
+        gltf = json.loads(f.read(size))
+    return [prim for mesh in gltf["meshes"] for prim in mesh["primitives"]]
+
+
+def skin_problems(sockets):
+    """Imported vertices with no bone or more than the limit, and weights on helper bones."""
+    unskinned = over = 0
+    on_sockets = set()
+    for ob in bpy.context.scene.objects:
+        if ob.type != "MESH" or any(c.name == "glTF_not_exported" for c in ob.users_collection):
+            continue
+        names = [g.name for g in ob.vertex_groups]
+        for v in ob.data.vertices:
+            bones = [names[g.group] for g in v.groups if g.weight > 1e-4]
+            unskinned += not bones
+            over += len(bones) > MAX_BONES_PER_VERTEX
+            on_sockets.update(sockets.intersection(bones))
+    out = []
+    if unskinned:
+        out.append(f"{unskinned} vertices have no bone")
+    if over:
+        out.append(f"{over} vertices have more than {MAX_BONES_PER_VERTEX} bones")
+    if on_sockets:
+        out.append(f"helper bones carry weight: {sorted(on_sockets)}")
+    return out
 
 
 def stats():
@@ -138,6 +195,9 @@ def main():
         sys.exit(f"export_glb: no meshes in collection {args.collection!r}")
     for ob in parts + armatures + empties:
         ob.hide_set(False)
+    if args.join:
+        parts = join_parts(parts, args.join)
+    for ob in parts + armatures + empties:
         ob.select_set(True)
     bpy.context.view_layer.objects.active = armatures[0] if armatures else parts[0]
 
@@ -145,6 +205,7 @@ def main():
     expected_empties = sorted(o.name for o in empties)
     before = stats_for(parts, armatures)
     expected_bones = sorted(b.name for arm in armatures for b in arm.data.bones)
+    sockets = {b.name for arm in armatures for b in arm.data.bones if not b.use_deform}
     expected_clips = []
     # Unmute NLA tracks on armatures so glTF exports every named NLA clip cleanly
     for arm in armatures:
@@ -156,6 +217,11 @@ def main():
                     if st.name not in expected_clips:
                         expected_clips.append(st.name)
     expected_clips.sort()
+
+    # images that only stand in for another one in Blender's viewport
+    for node in (n for m in bpy.data.materials if m.node_tree for n in m.node_tree.nodes):
+        if node.type == "TEX_IMAGE" and node.image and "export_as" in node.image:
+            node.image = bpy.data.images[node.image["export_as"]]
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     export_kw = dict(
@@ -198,7 +264,14 @@ def main():
     if expected_clips:
         print(f"  clips {len(after['actions'])}/{len(expected_clips)}: {after['actions']}")
 
+    prims = glb_primitives(out)
+    print(f"  surfaces {len(prims)} (draw calls)")
+
     problems = []
+    if args.join and len(prims) > MAX_JOINED_SURFACES:
+        problems.append(f"joined mesh has {len(prims)} surfaces, limit {MAX_JOINED_SURFACES}")
+    if any("JOINTS_1" in prim["attributes"] for prim in prims):
+        problems.append("a surface has a second bone set (more than 4 bones per vertex)")
     if abs(after["height"] - before["height"]) > 0.005:
         problems.append("height changed")
     if after["tris"] != before["tris"]:
@@ -212,6 +285,7 @@ def main():
     if any(interp != "Closest" for _, interp in filters):
         problems.append("a texture lost nearest-neighbour filtering")
     if expected_bones:
+        problems += skin_problems(sockets)
         if len(after["bones"]) != len(expected_bones):
             problems.append(f"bone count changed ({len(after['bones'])} vs {len(expected_bones)})")
         missing_bones = set(expected_bones) - set(after["bones"])

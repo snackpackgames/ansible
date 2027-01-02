@@ -4,6 +4,8 @@ extends Node3D
 ## Procedural low-poly 3D character mesh builder & animator for Ansible Drifters and Outlaws.
 ## Uses vertex-color channels (R=primary, G=accent, B=skin/chitin, A=emissive) driven by
 ## res://shaders/drifter_recolor.gdshader so every model is live-recolorable on WebGL2.
+## Combatants listed in DrifterRoster.CHARACTER_MODELS use a rigged DrifterModel instead,
+## whose clips replace the procedural bob, lunge, recoil and death tilt.
 
 const RECOLOR_SHADER: Shader = preload("res://shaders/drifter_recolor.gdshader")
 
@@ -22,8 +24,10 @@ var is_alive: bool = true
 var _rig_root: Node3D
 var _mesh_instance: MeshInstance3D
 var _shader_mat: ShaderMaterial
+var _model: DrifterModel
 var _turn_ring: MeshInstance3D
 var _target_reticle: Node3D
+var _ground_lock_ring: MeshInstance3D
 var _guard_dome: MeshInstance3D
 var _muzzle_point: Marker3D
 
@@ -52,16 +56,21 @@ func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
 	# Face across the arena (+X for players, -X for enemies)
 	_rig_root.rotation.y = PI * 0.5 if is_player else -PI * 0.5
 
-	_shader_mat = ShaderMaterial.new()
-	_shader_mat.shader = RECOLOR_SHADER
+	if DrifterRoster.CHARACTER_MODELS.has(combatant_id):
+		_model = DrifterModel.create(DrifterRoster.CHARACTER_MODELS[combatant_id])
+		_rig_root.add_child(_model)
+		set_equipment(DrifterRoster.get_equipment(data))
+		_model.desync(float(int(data["slot_index"])) * 0.6)
+	else:
+		_shader_mat = ShaderMaterial.new()
+		_shader_mat.shader = RECOLOR_SHADER
+		_mesh_instance = MeshInstance3D.new()
+		_mesh_instance.name = "LowPolyBody"
+		_mesh_instance.mesh = _build_species_mesh(species, combatant_id)
+		_mesh_instance.material_override = _shader_mat
+		_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_rig_root.add_child(_mesh_instance)
 	apply_palette(palette)
-
-	_mesh_instance = MeshInstance3D.new()
-	_mesh_instance.name = "LowPolyBody"
-	_mesh_instance.mesh = _build_species_mesh(species, combatant_id)
-	_mesh_instance.material_override = _shader_mat
-	_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_rig_root.add_child(_mesh_instance)
 
 	_muzzle_point = Marker3D.new()
 	_muzzle_point.position = Vector3(0.0, 1.25, 0.78)
@@ -71,17 +80,40 @@ func setup(data: Dictionary, palette: Dictionary, world_pos: Vector3) -> void:
 	_anim_time = float(int(data["slot_index"])) * 1.15
 
 
+func get_model() -> DrifterModel:
+	return _model
+
+
+## Show the equipment a Drifter has on ({"weapon": weapon id}); call again when it changes.
+## Placeholder bodies have their weapon modelled in, so only rigged models change.
+func set_equipment(equipment: Dictionary) -> void:
+	if _model != null and equipment.has("weapon"):
+		_model.equip_weapon(String(equipment["weapon"]))
+
+
 func apply_palette(palette: Dictionary) -> void:
+	_set_feedback(&"rim_color", palette["emissive"])
+	if _model != null:
+		_model.apply_roster_palette(palette)
 	if _shader_mat == null:
 		return
 	_shader_mat.set_shader_parameter("primary_color", palette["primary"])
 	_shader_mat.set_shader_parameter("accent_color", palette["accent"])
 	_shader_mat.set_shader_parameter("skin_color", palette["skin"])
 	_shader_mat.set_shader_parameter("emissive_color", palette["emissive"])
-	_shader_mat.set_shader_parameter("rim_color", palette["emissive"])
+
+
+## Set a feedback uniform (hit_flash, rim_amount, ...) on whichever body this actor uses.
+func _set_feedback(param: StringName, value: Variant) -> void:
+	if _model != null:
+		_model.set_feedback(param, value)
+	elif _shader_mat != null:
+		_shader_mat.set_shader_parameter(param, value)
 
 
 func get_muzzle_world_position() -> Vector3:
+	if _model != null:
+		return _model.get_muzzle_world_position()
 	return _muzzle_point.global_position if _muzzle_point != null else global_position + Vector3(0.0, 1.3, 0.0)
 
 
@@ -93,33 +125,48 @@ func set_active_turn(active: bool) -> void:
 	_is_active_turn = active
 	if _turn_ring != null:
 		_turn_ring.visible = active and is_alive
-	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("rim_amount", 0.75 if active else 0.25)
+	_set_feedback(&"rim_amount", 0.75 if active else 0.25)
 
 
 func set_targeted(targeted: bool) -> void:
 	_is_targeted = targeted
 	if _target_reticle != null:
 		_target_reticle.visible = targeted and is_alive
+		if targeted and is_alive and is_inside_tree():
+			_target_reticle.scale = Vector3(1.5, 1.5, 1.5)
+			var tw := create_tween()
+			tw.tween_property(_target_reticle, "scale", Vector3.ONE, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _ground_lock_ring != null:
+		_ground_lock_ring.visible = targeted and is_alive
+	if is_alive:
+		_set_feedback(&"rim_amount", 0.95 if targeted else (0.75 if _is_active_turn else 0.25))
 
 
 func set_guarding(guarding: bool) -> void:
 	_is_guarding = guarding
 	if _guard_dome != null:
 		_guard_dome.visible = guarding and is_alive
+	if _model != null:
+		_model.set_guarding(guarding)
 
 
-func play_attack_lunge() -> void:
+## `is_skill` picks the rigged model's skill clip over its basic attack.
+func play_attack_lunge(is_skill: bool = false) -> void:
+	if _model != null:
+		_model.play_action(DrifterModel.CLIP_SKILL if is_skill else DrifterModel.CLIP_ATTACK)
+		return
 	var dir := Vector3(1.0, 0.0, 0.0) if is_player else Vector3(-1.0, 0.0, 0.0)
 	_lunge_offset = dir * 1.15
 
 
 func play_hit_recoil(is_crit: bool = false) -> void:
 	_hit_flash_timer = 0.26 if is_crit else 0.16
+	_set_feedback(&"hit_flash_color", Color(1.0, 0.85, 0.25) if is_crit else Color(1.0, 0.92, 0.92))
+	if _model != null:
+		_model.play_action(DrifterModel.CLIP_HIT)
+		return
 	var back := Vector3(-1.0, 0.0, 0.0) if is_player else Vector3(1.0, 0.0, 0.0)
 	_recoil_offset = back * (0.75 if is_crit else 0.42) + Vector3(0.0, 0.14, 0.0)
-	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("hit_flash_color", Color(1.0, 0.85, 0.25) if is_crit else Color(1.0, 0.92, 0.92))
 
 
 func set_defeated() -> void:
@@ -127,6 +174,8 @@ func set_defeated() -> void:
 	set_active_turn(false)
 	set_targeted(false)
 	set_guarding(false)
+	if _model != null:
+		_model.set_defeated()
 
 
 func _process(delta: float) -> void:
@@ -134,13 +183,14 @@ func _process(delta: float) -> void:
 
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
-		if _shader_mat != null:
-			_shader_mat.set_shader_parameter("hit_flash", clampf(_hit_flash_timer / 0.18, 0.0, 1.0))
+		_set_feedback(&"hit_flash", clampf(_hit_flash_timer / 0.18, 0.0, 1.0))
 
 	_lunge_offset = _lunge_offset.lerp(Vector3.ZERO, clampf(delta * 7.0, 0.0, 1.0))
 	_recoil_offset = _recoil_offset.lerp(Vector3.ZERO, clampf(delta * 8.5, 0.0, 1.0))
 
-	if is_alive:
+	if _model != null:
+		global_position = home_position  # feet are planted; the clips do the moving
+	elif is_alive:
 		var bob := sin(_anim_time * 3.1) * 0.055
 		var sway := sin(_anim_time * 1.8) * 0.03
 		global_position = home_position + _lunge_offset + _recoil_offset + Vector3(0.0, bob, 0.0)
@@ -188,7 +238,7 @@ func _build_ground_indicators() -> void:
 
 	var ret_mat := StandardMaterial3D.new()
 	ret_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ret_mat.albedo_color = Color(1.0, 0.72, 0.20)
+	ret_mat.albedo_color = Color(0.20, 0.96, 1.0)
 	var ret_ring := MeshInstance3D.new()
 	var r_mesh := TorusMesh.new()
 	r_mesh.inner_radius = 0.82
@@ -211,6 +261,23 @@ func _build_ground_indicators() -> void:
 		prong.rotation.z = a + PI * 0.5
 		_target_reticle.add_child(prong)
 
+	# Flat ground lock-on ring
+	var ground_ring := TorusMesh.new()
+	ground_ring.inner_radius = 0.95
+	ground_ring.outer_radius = 1.08
+	ground_ring.rings = 16
+	ground_ring.ring_segments = 8
+	var ground_mat := StandardMaterial3D.new()
+	ground_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ground_mat.albedo_color = Color(0.20, 0.96, 1.0, 0.85)
+	ground_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ground_lock_ring = MeshInstance3D.new()
+	_ground_lock_ring.mesh = ground_ring
+	_ground_lock_ring.material_override = ground_mat
+	_ground_lock_ring.position = Vector3(0.0, 0.04, 0.0)
+	_ground_lock_ring.visible = false
+	add_child(_ground_lock_ring)
+
 	# Translucent cyan holo-shield dome when Guarding
 	var dome := SphereMesh.new()
 	dome.radius = 1.05
@@ -226,6 +293,10 @@ func _build_ground_indicators() -> void:
 	_guard_dome.mesh = dome
 	_guard_dome.material_override = dome_mat
 	_guard_dome.position = Vector3(0.0, 1.1, 0.0)
+	if _model != null:
+		dome.radius = _model.get_guard_bubble_radius()
+		dome.height = dome.radius * 2.0
+		_guard_dome.position = _rig_root.basis * _model.get_guard_bubble_center()
 	_guard_dome.visible = false
 	add_child(_guard_dome)
 
