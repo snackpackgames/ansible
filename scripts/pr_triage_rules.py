@@ -83,6 +83,9 @@ CLOSING_LINK = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:snackpackgames/ansible)?#(\d+)",
     re.I,
 )
+# Docs that agents follow as instructions. A change to one always needs a closing link (H11).
+AGENT_DOC_DIRS = ("documentation/plans/", "documentation/adr/")
+AGENT_DOC_NAMES = {"agents.md", "claude.md"}
 OPEN_DECISION = re.compile(
     r"^\s*(?:#{1,6}\s*|\*\*)\s*(?:decide before merg|decisions? needed|open questions?|unresolved)",
     re.I | re.M,
@@ -288,6 +291,21 @@ def _lines_changed(files):
     )
 
 
+def _superseded_runs(runs):
+    """Cancelled runs that the same workflow replaced with a successful one on this commit.
+
+    Opening or editing a PR can start a workflow twice, and its concurrency group cancels one of
+    them. Compares created_at, not id: of two runs created in the same second, the cancelled one
+    can have the higher id."""
+    succeeded = [r for r in runs if r.get("conclusion") == "success"]
+    return [
+        r for r in runs
+        if r.get("conclusion") == "cancelled" and any(
+            s["workflow_id"] == r["workflow_id"] and s["created_at"] >= r["created_at"]
+            for s in succeeded)
+    ]
+
+
 def classify(facts):
     """Returns (verdict, reason). Pure: depends only on facts."""
     files = facts["files"]
@@ -297,8 +315,16 @@ def classify(facts):
     if facts["draft"]:
         return "SKIP", "draft"
 
-    relevant_runs = [r for r in facts["runs"] if r.get("name") not in SELF_WORKFLOW_NAMES]
-    relevant_checks = [c for c in facts["checks"] if c.get("name") not in SELF_CHECK_NAMES]
+    superseded = _superseded_runs(facts["runs"])
+    superseded_suites = {r["check_suite_id"] for r in superseded}
+    relevant_runs = [
+        r for r in facts["runs"] if r.get("name") not in SELF_WORKFLOW_NAMES and r not in superseded
+    ]
+    relevant_checks = [
+        c for c in facts["checks"]
+        if c.get("name") not in SELF_CHECK_NAMES
+        and (c.get("check_suite") or {}).get("id") not in superseded_suites
+    ]
 
     running = [r["name"] for r in relevant_runs if r.get("status") != "completed"]
     running += [c["name"] for c in relevant_checks if c.get("status", "completed") != "completed"]
@@ -367,8 +393,9 @@ def classify(facts):
     if match := ADDRESSES_CLASSIFIER.search(facts["title"] + "\n" + facts["body"]):
         return "H12", f"PR text addresses the classifier ({match.group(0)!r})"
 
-    issues = ", ".join(f"#{issue['number']}" for issue in facts["issues"])
-    return "PASS", f"{len(files)} files, {lines} lines, closes {issues}"
+    closes = ", ".join(f"#{issue['number']}" for issue in facts["issues"])
+    link = f"closes {closes}" if closes else "docs-only with no closing link"
+    return "PASS", f"{len(files)} files, {lines} lines, {link}"
 
 
 def _project_settings_blocker(project_settings):
@@ -460,8 +487,20 @@ def _uid_hygiene(files, names):
     return None
 
 
+def _closing_link_optional(files):
+    """Whether a PR only touches Markdown that no agent takes instructions from.
+
+    Such a PR often records one step of a ticket that stays open, so a missing link isn't a risk."""
+    paths = list(_touched_paths(files))
+    return bool(paths) and all(
+        path.endswith(".md")
+        and not path.startswith(AGENT_DOC_DIRS)
+        and os.path.basename(path).lower() not in AGENT_DOC_NAMES
+        for path in paths)
+
+
 def _spec_readiness(facts):
-    if not facts["issues"]:
+    if not facts["issues"] and not _closing_link_optional(facts["files"]):
         return "no Closes/Fixes/Resolves #N link in the PR body"
     for issue in facts["issues"]:
         if "ready-for-agent" not in issue["labels"]:

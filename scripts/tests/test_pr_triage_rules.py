@@ -35,7 +35,8 @@ def base_facts(**overrides):
         ],
         "reviews": [],
         "runs": [
-            {"name": "CI", "status": "completed", "conclusion": "success"},
+            {"name": "CI", "workflow_id": 1, "check_suite_id": 100, "status": "completed",
+             "conclusion": "success", "created_at": "2026-12-24T17:42:18Z"},
         ],
         "checks": [
             {"name": "Rust & WASM", "status": "completed", "conclusion": "success"},
@@ -169,6 +170,32 @@ class PrTriageRulesTest(unittest.TestCase):
         )
         self.assertEqual(rules.classify(facts_big)[0], "H5")
 
+    def test_h6_ignores_only_cancelled_runs_that_were_replaced(self):
+        def verdict(*runs):
+            facts = base_facts()
+            for suite, (conclusion, created_at, workflow_id) in enumerate(runs, start=1):
+                facts["runs"].append({
+                    "name": "Agent PR Check", "workflow_id": workflow_id, "check_suite_id": suite,
+                    "status": "completed", "conclusion": conclusion, "created_at": created_at,
+                })
+                facts["checks"].append({
+                    "name": "Agent PR Check", "check_suite": {"id": suite},
+                    "status": "completed", "conclusion": conclusion,
+                })
+            return rules.classify(facts)[0]
+
+        early, late = "2026-12-24T17:46:35Z", "2026-12-24T17:46:40Z"
+        self.assertEqual(verdict(("cancelled", early, 7), ("success", late, 7)), "PASS")
+        # Both created in the same second, listed in either order.
+        self.assertEqual(verdict(("success", late, 7), ("cancelled", late, 7)), "PASS")
+        self.assertEqual(verdict(("cancelled", late, 7), ("success", late, 7)), "PASS")
+
+        self.assertEqual(verdict(("cancelled", late, 7)), "H6")
+        self.assertEqual(verdict(("success", early, 7), ("cancelled", late, 7)), "H6")
+        self.assertEqual(verdict(("cancelled", early, 7), ("success", late, 8)), "H6")
+        self.assertEqual(verdict(("cancelled", early, 7), ("failure", late, 7)), "H6")
+        self.assertEqual(verdict(("failure", early, 7), ("success", late, 7)), "H6")
+
     def test_h6_missing_or_failed_required_checks(self):
         missing = base_facts(
             checks=[
@@ -271,7 +298,74 @@ class PrTriageRulesTest(unittest.TestCase):
         self.assertEqual(rules.classify(injection)[0], "H12")
 
 
+    def test_h11_docs_only_pr_needs_no_closing_link(self):
+        def docs_facts(*files, **overrides):
+            entries = [{"status": "modified", "additions": 3, "deletions": 1, **f} for f in files]
+            return base_facts(files=entries, issues=[], body="Refs #27", **overrides)
+
+        glossary = {"filename": "GLOSSARY.md"}
+        verdict, reason = rules.classify(docs_facts(glossary, {"filename": "documentation/wayfinder/maps-index.md"}))
+        self.assertEqual(verdict, "PASS")
+        self.assertIn("no closing link", reason)
+
+        for other in (
+            {"filename": "sim-core/src/battle.rs"},
+            {"filename": "documentation/plans/0002-combat.md"},
+            {"filename": "documentation/adr/0002-new.md"},
+            {"filename": "assets/CLAUDE.md"},
+            {"filename": "assets/AGENTS.md"},
+            {"filename": "documentation/notes.md", "status": "renamed", "previous_filename": "assets/build.py"},
+            {"filename": "documentation/old.md", "status": "renamed",
+             "previous_filename": "documentation/plans/0002-combat.md"},
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(rules.classify(docs_facts(glossary, other))[0], "H11")
+
+        self.assertEqual(rules.classify(docs_facts())[0], "H11")
+        self.assertEqual(rules.classify(docs_facts(glossary, author_association="NONE"))[0], "H12")
+
+        # A closing link is still checked when there is one.
+        closes_unready = docs_facts(glossary)
+        closes_unready["issues"] = [{"number": 27, "labels": ["wayfinder:grilling"], "body": ""}]
+        self.assertEqual(rules.classify(closes_unready)[0], "H11")
+
+
 class PrTriageJudgeTest(unittest.TestCase):
+    def test_referenced_issue_numbers(self):
+        body = (
+            "From [#27](https://github.com/snackpackgames/ansible/issues/27#issuecomment-1), refs #12 and "
+            "snackpackgames/ansible#9. Not snackpackgames/fiber#5, "
+            "https://github.com/snackpackgames/fiber/issues/6 or a#7."
+        )
+        self.assertEqual(judge.referenced_issue_numbers(body), [27, 12, 9])
+        self.assertEqual(judge.referenced_issue_numbers("#1 #2 #3 #4"), [1, 2, 3])
+        self.assertEqual(judge.referenced_issue_numbers(""), [])
+
+    def test_decision_comments_keeps_only_maintainers_and_the_newest_text(self):
+        comments = [
+            {"author_association": "MEMBER", "body": "old " + "x" * judge.MAX_COMMENT_CHARS},
+            {"author_association": "NONE", "body": "outsider"},
+            {"author_association": "OWNER", "body": "## Resolution"},
+        ]
+        text = judge.decision_comments(comments)
+        self.assertEqual(len(text), judge.MAX_COMMENT_CHARS)
+        self.assertTrue(text.endswith("## Resolution"))
+        self.assertNotIn("outsider", text)
+        self.assertEqual(judge.decision_comments([]), "")
+
+    def test_prompt_marks_referenced_issues_as_context(self):
+        pr = {"number": 150, "title": "docs", "body": "Refs #27", "head": {"sha": "abc"}}
+        issue = {"number": 27, "title": "Squads", "labels": [], "body": "## Open questions", "decisions": "Resolved: 3 max"}
+        without_link = judge.build_judge_prompt(pr, [], [], "diff", referenced=[issue])
+        self.assertIn("Docs-only PR with no closing link", without_link)
+        self.assertIn("## Referenced Issue #27 (context only): Squads", without_link)
+        self.assertIn("Resolved: 3 max", without_link)
+        self.assertIn(judge.DOCS_ONLY_INSTRUCTION, judge.system_instruction([]))
+        self.assertEqual(judge.system_instruction([issue]), judge.SYSTEM_INSTRUCTION)
+        with_link = judge.build_judge_prompt(pr, [issue], [], "diff")
+        self.assertNotIn("Docs-only PR with no closing link", with_link)
+        self.assertIn("## Linked Issue #27: Squads", with_link)
+
     def test_evaluate_judgment_all_pass(self):
         payload = {
             "prompt_injection_detected": False,
